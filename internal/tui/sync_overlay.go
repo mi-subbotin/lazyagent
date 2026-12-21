@@ -66,7 +66,7 @@ func (m Model) updateSyncOverlay(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		s.errs = actions.ApplyPlan(s.plan, false)
 		s.conflict = actions.IsSyncConflict(s.errs)
 		s.applied = true
-		return m, m.afterSyncApply()
+		return m.afterSyncApply()
 	case "o", "O":
 		// Overwrite-on-conflict retry. Only meaningful when the user
 		// hit `y` first and got conflicts back; otherwise no-op.
@@ -76,7 +76,7 @@ func (m Model) updateSyncOverlay(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		s.errs = actions.ApplyPlan(s.plan, true)
 		s.conflict = actions.IsSyncConflict(s.errs)
 		s.applied = true
-		return m, m.afterSyncApply()
+		return m.afterSyncApply()
 	}
 	return m, nil
 }
@@ -84,15 +84,14 @@ func (m Model) updateSyncOverlay(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 // afterSyncApply queues a reload so the tree reflects the new on-disk
 // state, plus a toast that summarises the run. The overlay stays open
 // in result mode so the user can read errors before closing.
-func (m Model) afterSyncApply() tea.Cmd {
+func (m Model) afterSyncApply() (tea.Model, tea.Cmd) {
 	s := m.syncing
 	if len(s.errs) == 0 {
 		m.setToast(fmt.Sprintf("sync: applied %d ops", countMutating(s.plan)))
 	} else {
 		m.setToast(fmt.Sprintf("sync: %d ops, %d errors", countMutating(s.plan), len(s.errs)))
 	}
-	m.loading = true
-	return m.loadCmd()
+	return m.reload()
 }
 
 func countMutating(p actions.Plan) int {

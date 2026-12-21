@@ -426,8 +426,7 @@ func (m Model) updateInstall(msg tea.KeyMsg) (Model, tea.Cmd) {
 		m.installing = nil
 		// Reload sources so newly-installed items appear in the tree
 		// without a manual `r`.
-		m.loading = true
-		return m, m.loadCmd()
+		return m.reload()
 	}
 	return m, nil
 }

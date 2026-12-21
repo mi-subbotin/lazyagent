@@ -102,6 +102,8 @@ cd ~/Projects/your-project   # or anywhere
 lazyagent
 ```
 
+You can browse, search with `/` and open items as sources finish loading. The status line shows progress, then **Checking items** while lazyagent verifies library links, duplicates and usage. Edits stay disabled until the checks finish. If a source fails, the tree stays read-only. Press `r` to retry or `q` to quit from the tree.
+
 The tree is grouped **Origin → Kind → Scope**:
 
 ```

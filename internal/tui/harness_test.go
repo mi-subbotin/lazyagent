@@ -7,11 +7,7 @@
 // keystroke pipeline — covering the bulk of Update() that pure
 // helper-only tests can't reach.
 //
-// The harness deliberately avoids tea.Program. We invoke `Init()`,
-// drain the resulting `tea.Cmd` exactly once to land the seeded
-// `itemsLoadedMsg`, then feed `tea.KeyMsg{}` values into Update one
-// at a time. That mirrors the real event flow tightly enough to
-// catch logic bugs while staying fully synchronous.
+// Drain commands synchronously in tests, including batches and follow-ups.
 
 package tui
 
@@ -49,16 +45,28 @@ func newTestModel(t *testing.T, items []model.Item, projectDir string) Model {
 	m.width = 120
 	m.height = 40
 
-	// Run Init() → loadCmd() inline; the resulting Msg gets fed back
-	// into Update so the model's items / tree settle before the test
-	// starts pressing keys.
-	cmd := m.Init()
-	if cmd != nil {
-		msg := cmd()
-		updated, _ := m.Update(msg)
-		m = updated.(Model)
+	return drain(m, m.Init())
+}
+
+func drain(m Model, cmd tea.Cmd) Model {
+	if cmd == nil {
+		return m
 	}
-	return m
+	msg := cmd()
+	if batch, ok := msg.(tea.BatchMsg); ok {
+		for _, c := range batch {
+			m = drain(m, c)
+		}
+		return m
+	}
+	if msg == nil {
+		return m
+	}
+	next, cmd := m.Update(msg)
+	if _, ok := msg.(sourceLoadedMsg); ok {
+		return drain(next.(Model), cmd)
+	}
+	return next.(Model)
 }
 
 // feed pushes a single key into Update and returns the resulting
@@ -68,16 +76,7 @@ func feed(t *testing.T, m Model, key string) Model {
 	t.Helper()
 	msg := keyMsg(key)
 	updated, cmd := m.Update(msg)
-	out := updated.(Model)
-	// Drain a follow-up command if it produced one synchronously
-	// (e.g. m.loadCmd() after `r` reload). Most paths return nil.
-	if cmd != nil {
-		if reply := cmd(); reply != nil {
-			updated, _ := out.Update(reply)
-			out = updated.(Model)
-		}
-	}
-	return out
+	return drain(updated.(Model), cmd)
 }
 
 // keyMsg maps a string key name into the tea.KeyMsg the model expects.

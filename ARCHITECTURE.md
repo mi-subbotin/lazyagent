@@ -19,12 +19,10 @@ See `go.mod` for the module path and Go version. Tests live next to the package 
 The TUI is a single bubbletea `Model` with a flat `[]Item` list as the data backbone. Everything else — tree, filter, detail panel, modal overlays — is derived state recomputed on each frame.
 
 ```
-adapters (per tool)        post-pass             derived
-────────────────────       ───────────           ───────────
-sources/claude   ─┐                              tree (rebuildTree)
-sources/codex    ─┤  ──▶  []Item  ──▶  loadCmd  ──▶  detail
-sources/gemini   ─┤        flat list   tags Shared    overlays
-sources/lazyagent ┘                    + Drift        status line
+Source.List (one command per source)
+  → sourceLoadedMsg → ordered slots → read-only tree
+  → after all sources succeed → checkCmd on a copy
+  → itemsLoadedMsg → final tree and enabled actions
 ```
 
 ## Data flow
@@ -32,7 +30,8 @@ sources/lazyagent ┘                    + Drift        status line
 1. `cmd/lazyagent/main.go` detects a project root via `detectProject` — looks for `.claude/`, `.codex/`, `.gemini/`, `.agents/`, `.mcp.json`, or `{CLAUDE,AGENTS,GEMINI}.md` in cwd. **Local-scope items must not appear when `projectDir == ""`.** Adapters enforce this and the TUI hides empty Local sections.
 2. `main` also calls `store.Init()` unconditionally so `~/.lazyagent/store/{skills,agents,mcp,prompts,memory}/` exists before any user action — the Shared origin is data-driven and stays invisible until items appear.
 3. Each `sources.Source` adapter (`internal/sources/{claude,codex,gemini,lazyagent,mock}`) implements `List(ctx, projectDir) []Item`. Adapters return a flat list; grouping by Origin → Kind → Scope happens in the TUI.
-4. `tui.Model.loadCmd` aggregates all sources, runs a post-pass that tags each item with `Shared` / `Drift` against the canonical store, then dispatches `itemsLoadedMsg`. `rebuildTree()` produces the visible flat `[]node` for rendering.
+4. `Model.loadCmd` batches independent adapter reads. `receiveSource` combines completed slots in configured order. The tree stays navigable while results arrive. A failed source leaves successful results in read-only mode until retry.
+5. `checkCmd` collects additional local projects when requested and enriches a private snapshot with library, drift, session, duplicate and usage metadata. `publish` rebuilds the tree and restores selection by item identity. Every reload cancels the previous context and increments the generation so late replies cannot overwrite current data. Per-adapter locks protect readers that ignore cancellation. A separate lock serializes enrichment and usage cache writes.
 
 ## Item model — `internal/model/item.go`
 
@@ -157,7 +156,7 @@ internal/tui/          ← bubbletea Model, modal overlays, rendering
 
 ## Style notes
 
-- Adapters stay layout-agnostic for the shared store. Don't import `store` to filter or transform; do the post-pass in `tui.loadCmd`.
+- Adapters stay layout-agnostic for the shared store. Don't import `store` to filter or transform; do the post-pass in `tui.checkCmd`.
 - Default to no comments. Add one only when the *why* is non-obvious — a hidden constraint, a workaround for a specific bug, behavior that would surprise a reader.
 - Atomic writes for everything that mutates user state: `os.CreateTemp` next to the target, write, `Close`, `os.Rename`. See `store.WriteManifest` and `actions.SaveFile` for the canonical pattern.
 - When you add a destructive action, write a pure pre-flight first, take an `overwrite bool`, and let the TUI confirm before the act.

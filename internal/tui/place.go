@@ -238,8 +238,7 @@ func (m Model) commitPlace(targets []actions.ProjectionTarget, overwrite bool) (
 		m.setToast(fmt.Sprintf("placed %s → %s", it.Name, joinPlaceTargets(targets)))
 	}
 	m.invalidateBodyCache(it.Path)
-	m.loading = true
-	return m, m.loadCmd()
+	return m.reload()
 }
 
 func joinPlaceTargets(ts []actions.ProjectionTarget) string {

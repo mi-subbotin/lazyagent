@@ -218,8 +218,7 @@ func (m Model) commitRestoreItem(id string, idx int) (tea.Model, tea.Cmd) {
 	m.invalidateBodyCache(it.Path)
 	m.setToast(fmt.Sprintf("restored %s/%s", it.Kind, it.Name))
 	o.phase = restorePhaseList
-	m.loading = true
-	return m, m.loadCmd()
+	return m.reload()
 }
 
 func (m Model) commitRestoreAll(id string) (tea.Model, tea.Cmd) {
@@ -234,8 +233,7 @@ func (m Model) commitRestoreAll(id string) (tea.Model, tea.Cmd) {
 	}
 	m.setToast(fmt.Sprintf("restored %d items", len(o.snapshots[o.listCursor].Items)))
 	o.phase = restorePhaseList
-	m.loading = true
-	return m, m.loadCmd()
+	return m.reload()
 }
 
 // pathOccupied reports whether p currently exists on disk. Used to

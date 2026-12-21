@@ -120,22 +120,21 @@ func (m Model) updateFixOverlay(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			f.fixed++
 		}
 		f.applied = true
-		return m, m.afterFixApply()
+		return m.afterFixApply()
 	}
 	return m, nil
 }
 
 // afterFixApply queues a reload so the tree's `(invalid)` markers clear
 // for items that fixed cleanly, plus a toast that summarises the run.
-func (m Model) afterFixApply() tea.Cmd {
+func (m Model) afterFixApply() (tea.Model, tea.Cmd) {
 	f := m.fixing
 	if len(f.errs) == 0 {
 		m.setToast(fmt.Sprintf("fix-all: fixed %d / %d", f.fixed, len(f.entries)))
 	} else {
 		m.setToast(fmt.Sprintf("fix-all: fixed %d, %d errors", f.fixed, len(f.errs)))
 	}
-	m.loading = true
-	return m.loadCmd()
+	return m.reload()
 }
 
 func countFixable(entries []fixEntry) int {
@@ -209,4 +208,3 @@ func fixOverlayText(f fixOverlay) string {
 	b.WriteString("\n[y]es apply fixable · [esc] cancel")
 	return b.String()
 }
-
