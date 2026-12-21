@@ -2,23 +2,23 @@
 
 ```mermaid
 flowchart TD
-    A["Model.Init"] -->|loadCmd| B["Source.List по очереди"]
-    B -->|все элементы| C["Проверки библиотеки, сессий, дубликатов и истории"]
+    A["Model.Init"] -->|loadCmd| B["Source.List in sequence"]
+    B -->|all items| C["Library, session, duplicate and usage checks"]
     C -->|itemsLoadedMsg| D["Model.Update"]
-    D -->|первое дерево| E["Model.View"]
-    B -->|первая ошибка прерывает загрузку| D
+    D -->|first tree| E["Model.View"]
+    B -->|abort on first error| D
 ```
 
 ## After
 
 ```mermaid
 flowchart TD
-    A["Model.Init (changed)"] -->|независимые команды| B["Source.List (changed)"]
+    A["Model.Init (changed)"] -->|independent commands| B["Source.List (changed)"]
     B -->|sourceLoadedMsg| D["Model.Update (changed)"]
-    D -->|первая порция и прогресс| E["Model.View (changed)"]
-    D -->|все ответы в исходном порядке| C["Проверки библиотеки, сессий, дубликатов и истории"]
+    D -->|first items and progress| E["Model.View (changed)"]
+    D -->|all results in configured order| C["Library, session, duplicate and usage checks"]
     C -->|itemsLoadedMsg| D
-    B -.->|удалено прерывание при первой ошибке| D
+    B -.->|removed abort on first error| D
 ```
 
 ## Names
@@ -35,28 +35,28 @@ flowchart TD
 
 ## Why
 
-Пользователь долго ждёт появления информации при запуске. Сейчас даже готовые данные скрыты до конца всех проверок. Длительность каждого этапа ещё предстоит измерить.
+The startup screen hides usable items until every source and metadata check finishes. A slow adapter delays the entire tree.
 
 ## What Changes
 
-- При запуске показывать число ответивших источников и дерево по мере появления данных. Разрешить навигацию, поиск, просмотр и выход.
-- После последнего ответа один раз выполнить общие проверки в фоне. Пока данные неполны, скрывать неподтверждённые статусы и блокировать изменения.
-- Показать ошибку конкретного источника, сохранив доступ к полученным данным. Повторить загрузку можно клавишей r.
+- Show progress and publish items as each source finishes. Allow navigation, search, inspection and exit.
+- Run common checks once in the background after the last successful response. Withhold unverified badges and prevent writes while data is incomplete.
+- Identify failed sources and retain successful results. Press `r` to retry.
 
 ## Capabilities
 
 ### New Capabilities
 
-- `startup-loading` — поэтапная загрузка дерева при открытии TUI.
+- `startup-loading` covers progressive loading of the TUI tree.
 
 ### Modified Capabilities
 
-Нет ранее описанных возможностей.
+None.
 
 ## Impact
 
-Риск yellow. Затронуты TUI, тестовый стенд и описание потока данных в ARCHITECTURE.md. Форматы файлов, CLI, индекс проектов, состав адаптеров и постоянные кеши остаются прежними. Откат через возврат прежней загрузки одним сообщением, миграций нет.
+Yellow risk. Changes affect the TUI, test harness and architecture documentation. File formats, CLI options, project indexing, adapter selection and persistent cache formats stay unchanged. Revert the startup commit to restore the previous loading flow. No migration is required.
 
-**Приёмка.** При заблокированном источнике виден результат быстрого, поиск и выход работают. Задержка общей проверки тоже не скрывает дерево. После успешной загрузки порядок и метки совпадают с исходными. Старые ответы не меняют новое дерево.
+**Acceptance criteria.** A blocked source or delayed metadata check must leave fast results searchable and allow quitting. Final order and badges must match a full scan. Stale responses must never overwrite current results.
 
-**На согласование.** Показать неполное дерево в режиме просмотра. При ошибке источника оставить изменения заблокированными до успешной перезагрузки. Обычные последующие загрузки могут по-прежнему обновлять дерево целиком.
+**Owner decision.** Allow read-only access to partial results. Keep writes disabled after a source failure until a successful retry. Subsequent reloads may also use progressive loading.

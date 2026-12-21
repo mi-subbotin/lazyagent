@@ -1,21 +1,21 @@
 ## Context
 
-В main до запуска TUI выполняются инициализация библиотеки, обслуживание кеша и проверка индекса в cmd/lazyagent/main.go. Затем internal/tui/app.go выполняет Model.Init → loadCmd → itemsLoadedMsg. View при loading возвращает только loading... . Время до входа в TUI и длительность отдельных этапов неизвестны.
+Before starting the TUI, cmd/lazyagent/main.go initializes the library, maintains the cache and checks the project index. In the original internal/tui/app.go flow, Model.Init called loadCmd and View displayed only loading... until itemsLoadedMsg arrived.
 
 ## Goals / Non-Goals
 
-Цель — дать пользователю доступ к первому готовому набору данных независимо от задержки другого источника или анализа истории. Сравнить время до первого доступного элемента и до полной готовности на одинаковых данных. Переработка индекса, оптимизация внутри адаптеров и новый дисковый кеш вне задачи.
+Make the first available items usable regardless of other source or analysis delays. Measure first usable results and full readiness on identical inputs. Index redesign, adapter internals and new disk caches are outside this change.
 
 ## Decisions
 
-1. При Init запустить по одной независимой команде на источник. В отличие от единственного параллельного сбора с ожиданием всех ответов, это позволяет показать первый результат до завершения самого медленного. Ограничить параллелизм числом настроенных источников. Не запускать отдельную команду на каждый найденный проект. Сохранить семантику allLocal.
-2. Model.Update владеет состоянием. Слоты по индексу источника сохраняют исходный порядок. Учитывать каждый ответ один раз, включая пустой и ошибочный. При нуле источников сразу завершить загрузку. Ошибки источников показывать отдельно от фатальной ошибки View.
-3. Перестраивать дерево на каждом непустом результате. Восстанавливать выбранный элемент по itemDupKey, сохранять фильтр и раскрытые узлы. Пока нет полного результата, разрешать только безопасные действия, включая выход и повторную загрузку. Не выдавать отсутствие ещё не рассчитанных меток за результат проверки.
-4. После сбора выполнить существующие проверки библиотеки, EnrichSessionCwds, duplicates.Find и usage.LoadLastSeen один раз на отдельной копии данных, включая изменяемые вложенные поля. Сохранить прежнее поведение необязательных проверок. Сбросить зависимое кеширование представлений при публикации финальных данных.
-5. Первый запуск использует поколение 0. При каждом новом запуске загрузки увеличивать поколение до выдачи команды. Проверять его и для промежуточных, и для финальных сообщений. Отменять устаревшую работу где возможно, сериализовать обращения к общим записываемым кешам. При повторе после ошибки сохранять успешные данные нового запуска даже при повторном частичном отказе.
+1. Start one command per configured source in Init. A single command waiting for parallel scans would still hide fast results. Keep the existing allLocal traversal without extra workers per project.
+2. Model.Update owns the results. Indexed slots preserve configured order. Count each response once, including errors and empty results. Finish immediately for zero sources. Surface source failures alongside available items.
+3. Rebuild the tree on new items. Restore selection by itemDupKey and retain filters and expansion state. Only allow safe navigation, retry and exit while incomplete. Hide unverified badges.
+4. Run library checks, EnrichSessionCwds, duplicates.Find and usage.LoadLastSeen once on a private snapshot including mutable nested fields. Preserve best-effort check behavior and clear dependent render caches when final results arrive.
+5. Start at generation zero. Increment before every reload and validate both partial and final messages. Cancel obsolete work where possible and serialize access to writable caches. Retain successful results even if another source fails again on retry.
 
 ## Risks / Trade-offs
 
-- Параллельное чтение может усилить нагрузку на диск. Проверить общие кеши адаптеров и сравнить холодный и тёплый запуск. Если задержка возникает раньше Init, вынести результаты замеров владельцу до расширения задачи.
-- Дополнительные перестроения дерева могут сдвинуть курсор. Проверить обратный порядок ответов и смену размера окна при поиске.
-- При постоянном отказе одного источника редактирование останется недоступным. Показать имя источника и действие повтора. Откат не требует изменения пользовательских данных.
+- Concurrent reads increase disk pressure. Compare fresh and warm launches and review adapter caches. Discuss delays before Init separately before expanding scope.
+- Rebuilding the tree can move the cursor. Cover reverse completion order and resizing during search.
+- Persistent failures leave editing disabled. Name failed sources and offer retry. Reverting the change requires no data migration.
