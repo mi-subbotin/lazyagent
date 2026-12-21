@@ -10,6 +10,7 @@ func TestOriginRoundTrip(t *testing.T) {
 		{OriginClaude, "Claude"},
 		{OriginCodex, "Codex"},
 		{OriginGemini, "Gemini"},
+		{OriginAntigravity, "Antigravity"},
 		{OriginShared, "Shared"},
 		{Origin(99), "?"},
 	}
@@ -18,7 +19,7 @@ func TestOriginRoundTrip(t *testing.T) {
 			t.Errorf("Origin(%d).String() = %q, want %q", tc.o, got, tc.want)
 		}
 	}
-	for _, name := range []string{"Claude", "Codex", "Gemini", "Shared"} {
+	for _, name := range []string{"Claude", "Codex", "Gemini", "Antigravity", "Shared"} {
 		o, ok := ParseOrigin(name)
 		if !ok {
 			t.Errorf("ParseOrigin(%q) returned ok=false", name)

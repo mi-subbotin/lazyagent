@@ -19,6 +19,7 @@ import (
 
 	"github.com/mi-subbotin/lazyagent/internal/actions"
 	"github.com/mi-subbotin/lazyagent/internal/budget"
+	"github.com/mi-subbotin/lazyagent/internal/capabilities"
 	"github.com/mi-subbotin/lazyagent/internal/duplicates"
 	"github.com/mi-subbotin/lazyagent/internal/model"
 	"github.com/mi-subbotin/lazyagent/internal/parse"
@@ -59,11 +60,16 @@ const (
 type pendingOp struct {
 	kind pendingKind
 	item model.Item // snapshot — survives even if list reshuffles
+	// items carries a multi-selection snapshot for actions that can be
+	// applied repeatedly. item remains populated for older single-item
+	// code paths and for the confirm preview header.
+	items []model.Item
 	// fix carries the pre-flight FixPlan for pendFix so the confirm
 	// overlay can show before/after bytes and updateConfirm can apply
 	// them without re-running Fix (which is non-deterministic when
 	// callers mutate the file between key presses).
-	fix actions.FixPlan
+	fix   actions.FixPlan
+	fixes []actions.FixPlan
 }
 
 // createOverlay drives the "create new item" flow opened with `n`. The
@@ -134,6 +140,12 @@ type Model struct {
 	// detail panel takes the full inner area and the tree is hidden.
 	// j/k scroll the body, t toggles JSON/TOML, esc returns to split.
 	detailFull bool
+
+	// selected keeps a stable set of leaf rows toggled with Space in the
+	// tree. Keys are itemDupKey values rather than tree indices so
+	// selection survives filtering, sorting and reloads when the same
+	// item is still present.
+	selected map[string]bool
 
 	// placePicker is non-nil while the unified place overlay is open
 	// (key `p`). Replaces the legacy copy/move/cross/share keys with a
@@ -242,6 +254,10 @@ type Model struct {
 	// PRI-92 auto-snapshots for undo.
 	doctorOverlay *doctorOverlay
 
+	// healthOverlay is the Context Health dashboard: unused / heavy /
+	// duplicate / invalid items with last-used and token-cost context.
+	healthOverlay *healthOverlay
+
 	// PRI-19: update banner. updateAvailable carries the version the
 	// background goroutine fetched from GitHub when it is strictly
 	// newer than the running build; updateURL is the release page;
@@ -298,6 +314,7 @@ func New(srcs []sources.Source, projectDir string) Model {
 		glamourCache:        map[string][]string{},
 		sessionBodyCache:    map[string]string{},
 		budgetCache:         map[string]int{},
+		selected:            map[string]bool{},
 		hidePrivateSessions: st.HidePrivateSessions,
 		showAgentSessions:   st.ShowAgentSessions,
 	}
@@ -543,6 +560,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.loading = false
 		m.err = msg.err
 		m.items = msg.items
+		m.pruneSelection()
 		m.rebuildTree()
 		return m, nil
 
@@ -582,11 +600,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// $EDITOR exited. Drop any cached glamour rendering for this path
 		// (across widths) and reload sources so frontmatter changes
 		// propagate into the description column.
-		for k := range m.glamourCache {
-			if strings.HasPrefix(k, msg.path+"|") {
-				delete(m.glamourCache, k)
-			}
-		}
+		m.invalidateBodyCache(msg.path)
 		if msg.err != nil {
 			m.setToast("editor: " + msg.err.Error())
 		}
@@ -610,11 +624,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Same cache-invalidation pattern as externalEditDoneMsg —
 		// the underlying file changed even though we wrote it from
 		// a different path.
-		for k := range m.glamourCache {
-			if strings.HasPrefix(k, msg.item.Path+"|") {
-				delete(m.glamourCache, k)
-			}
-		}
+		m.invalidateBodyCache(msg.item.Path)
 		m.setToast("entry saved")
 		m.loading = true
 		return m, m.loadCmd()
@@ -658,11 +668,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Upstream CLI exited. The session's transcript and lastUpdated
 		// almost certainly changed; nuke both caches and reload.
 		delete(m.sessionBodyCache, msg.path)
-		for k := range m.glamourCache {
-			if strings.HasPrefix(k, msg.path+"|") {
-				delete(m.glamourCache, k)
-			}
-		}
+		m.invalidateBodyCache(msg.path)
 		if msg.err != nil {
 			m.setToast("resume: " + msg.err.Error())
 		}
@@ -712,6 +718,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Doctor overlay (`!`): apply LLM recommendations. PRI-97.
 		if m.doctorOverlay != nil {
 			return m.updateDoctorOverlay(msg)
+		}
+
+		if m.healthOverlay != nil {
+			return m.updateHealthOverlay(msg)
 		}
 
 		// Sync-all overlay (`S`): full plan preview + apply. PRI-64.
@@ -837,8 +847,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.helpOpen = true
 			return m, nil
 		case "d":
-			if it, ok := m.currentItem(); ok {
-				m.pending = &pendingOp{kind: pendDelete, item: it}
+			items := m.selectedItemsOrCurrent()
+			if len(items) > 0 {
+				m.pending = &pendingOp{kind: pendDelete, item: items[0], items: items}
 			}
 			return m, nil
 		case "f":
@@ -846,20 +857,33 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// flagged as `(invalid)`. We compute the plan up-front so the
 			// confirm overlay can preview the rewritten bytes; the user
 			// still has to say `y` before anything is written.
-			it, ok := m.currentItem()
-			if !ok {
+			items := m.selectedItemsOrCurrent()
+			if len(items) == 0 {
 				return m, nil
 			}
-			if it.ParseError == "" {
+			var fixes []actions.FixPlan
+			var fixItems []model.Item
+			for _, it := range items {
+				if it.ParseError == "" {
+					continue
+				}
+				plan, err := actions.Fix(it)
+				if err != nil {
+					m.setToast("fix: " + err.Error())
+					return m, nil
+				}
+				fixes = append(fixes, plan)
+				fixItems = append(fixItems, it)
+			}
+			if len(fixes) > 1 {
+				m.pending = &pendingOp{kind: pendFix, item: fixItems[0], items: fixItems, fix: fixes[0], fixes: fixes}
+				return m, nil
+			}
+			if len(fixes) == 0 {
 				m.setToast("fix: nothing to fix — item is already valid")
 				return m, nil
 			}
-			plan, err := actions.Fix(it)
-			if err != nil {
-				m.setToast("fix: " + err.Error())
-				return m, nil
-			}
-			m.pending = &pendingOp{kind: pendFix, item: it, fix: plan}
+			m.pending = &pendingOp{kind: pendFix, item: fixItems[0], items: fixItems, fix: fixes[0], fixes: fixes}
 			return m, nil
 		case "F":
 			// PRI-73 Phase B: bulk fix overlay across every invalid item
@@ -875,11 +899,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.fixing = ov
 			return m, nil
 		case "p":
-			it, ok := m.currentItem()
-			if !ok {
+			items := m.selectedItemsOrCurrent()
+			if len(items) == 0 {
 				return m, nil
 			}
-			p, err := newPlacePicker(it, m.projectDir)
+			p, err := newPlacePickerForItems(items, m.projectDir)
 			if err != nil {
 				m.setToast(err.Error())
 				return m, nil
@@ -898,6 +922,13 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// `lazyagent doctor` run from disk; checked rows apply via
 			// actions.Place / actions.Delete (auto-snapshotted).
 			m.doctorOverlay = newDoctorOverlay(m.items)
+			return m, nil
+		case "W":
+			m.healthOverlay = newHealthOverlay(&m)
+			if len(m.healthOverlay.rows) == 0 {
+				m.healthOverlay = nil
+				m.setToast("health: nothing to report")
+			}
 			return m, nil
 		case "S":
 			// Bulk sync: project every shareable global item to every
@@ -1326,9 +1357,8 @@ func (m Model) updateEditor(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 // (across all widths). Called after any operation that might have
 // changed the on-disk content of a single item.
 func (m *Model) invalidateBodyCache(path string) {
-	prefix := path + "|"
 	for k := range m.glamourCache {
-		if strings.HasPrefix(k, prefix) {
+		if strings.HasPrefix(k, path+"|") || strings.HasPrefix(k, path+"::") {
 			delete(m.glamourCache, k)
 		}
 	}
@@ -1389,6 +1419,53 @@ func (m Model) currentItem() (model.Item, bool) {
 	return m.items[n.itemIdx], true
 }
 
+func (m Model) selectedItemsOrCurrent() []model.Item {
+	var out []model.Item
+	for _, it := range m.items {
+		if m.selected[itemDupKey(it)] {
+			out = append(out, it)
+		}
+	}
+	if len(out) > 0 {
+		return out
+	}
+	if it, ok := m.currentItem(); ok {
+		return []model.Item{it}
+	}
+	return nil
+}
+
+func (m *Model) toggleCurrentSelection() {
+	it, ok := m.currentItem()
+	if !ok {
+		return
+	}
+	if m.selected == nil {
+		m.selected = map[string]bool{}
+	}
+	key := itemDupKey(it)
+	if m.selected[key] {
+		delete(m.selected, key)
+	} else {
+		m.selected[key] = true
+	}
+}
+
+func (m *Model) pruneSelection() {
+	if len(m.selected) == 0 {
+		return
+	}
+	live := map[string]bool{}
+	for _, it := range m.items {
+		live[itemDupKey(it)] = true
+	}
+	for k := range m.selected {
+		if !live[k] {
+			delete(m.selected, k)
+		}
+	}
+}
+
 // updateConfirm processes y/n while a write action is pending.
 func (m Model) updateConfirm(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch strings.ToLower(msg.String()) {
@@ -1399,9 +1476,17 @@ func (m Model) updateConfirm(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		var convertedName string
 		switch op.kind {
 		case pendDelete:
-			err = actions.Delete(op.item)
+			err = actions.DeleteMany(op.targetItems())
 		case pendFix:
-			err = actions.ApplyFix(op.fix)
+			fixes := op.fixes
+			if len(fixes) == 0 {
+				fixes = []actions.FixPlan{op.fix}
+			}
+			for _, fix := range fixes {
+				if err = actions.ApplyFix(fix); err != nil {
+					break
+				}
+			}
 		case pendMerge:
 			err = m.applyMerge(op.item)
 		case pendConvertSkillToAgent:
@@ -1417,16 +1502,21 @@ func (m Model) updateConfirm(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		if op.kind == pendConvertSkillToAgent {
 			m.setToast("converted to agent: " + convertedName)
+		} else if n := len(op.targetItems()); n > 1 {
+			m.setToast(fmt.Sprintf("%s ok: %d items", op.verb(), n))
 		} else {
 			m.setToast(fmt.Sprintf("%s ok: %s", op.verb(), op.item.Name))
 		}
 		// Clear glamour cache for the affected path so re-rendering
 		// after reload reflects new content.
-		for k := range m.glamourCache {
-			if strings.HasPrefix(k, op.item.Path+"|") {
-				delete(m.glamourCache, k)
+		for _, it := range op.targetItems() {
+			for k := range m.glamourCache {
+				if strings.HasPrefix(k, detailCachePrefix(it)) {
+					delete(m.glamourCache, k)
+				}
 			}
 		}
+		m.selected = map[string]bool{}
 		m.loading = true
 		return m, m.loadCmd()
 	case "n", "esc":
@@ -1434,6 +1524,16 @@ func (m Model) updateConfirm(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	return m, nil
+}
+
+func (p pendingOp) targetItems() []model.Item {
+	if len(p.items) > 0 {
+		return p.items
+	}
+	if p.item.Name == "" && p.item.Path == "" && p.item.ConfigKey == "" {
+		return nil
+	}
+	return []model.Item{p.item}
 }
 
 func formatActionError(op pendingOp, err error) string {
@@ -1559,6 +1659,8 @@ func (m Model) updateFilter(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 func (m Model) updateTree(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
+	case " ":
+		m.toggleCurrentSelection()
 	case "j", "down":
 		if m.cursor < len(m.tree)-1 {
 			m.cursor++
@@ -1663,7 +1765,7 @@ func (m *Model) rebuildTree() {
 		kinds map[model.Kind]*kindBucket
 	}
 	buckets := map[model.Origin]*originBucket{}
-	originOrder := []model.Origin{model.OriginClaude, model.OriginCodex, model.OriginGemini}
+	originOrder := capabilities.ToolOrigins()
 	// OriginShared is data-driven: only render the Shared origin when
 	// the lazyagent store has at least one item, so a fresh install
 	// doesn't show an empty Shared section above the real tools.
@@ -2099,7 +2201,7 @@ func (m Model) defaultStatusLine() string {
 
 	if !n.isGroup && !n.isEmpty {
 		it := m.items[n.itemIdx]
-		ctx := []string{"tab/enter open", "e edit"}
+		ctx := []string{"space select", "tab/enter open", "e edit"}
 		if it.Storage == model.StorageEntry {
 			// PRI-76: surface the inline / form-mode editor on
 			// StorageEntry rows so the user discovers it without
@@ -2120,6 +2222,9 @@ func (m Model) defaultStatusLine() string {
 		}
 		if it.Kind == model.KindSession {
 			ctx = append(ctx, "R resume", "T new-tab")
+		}
+		if len(m.selected) > 0 {
+			ctx = append(ctx, fmt.Sprintf("%d selected", len(m.selected)))
 		}
 		return " " + strings.Join(append(ctx, tail...), " · ") + " "
 	}
@@ -2152,15 +2257,15 @@ func helpText() string {
 		"  h/l      collapse / expand group\n" +
 		"  tab      open item full-screen / back out (toggle)\n" +
 		"  enter    same as tab (drill into item or expand group)\n" +
-		"  space    page down in fullscreen detail\n" +
+		"  space    select item in tree / page down in fullscreen detail\n" +
 		"  g / G    jump to top / end in fullscreen detail\n" +
 		"  /        filter items by name/description\n" +
 		"  esc      clear filter / cancel filter editor / cancel confirm\n" +
 		"  t        toggle JSON / TOML for MCP entries\n" +
-		"  d        delete item (asks y/n)\n" +
+		"  d        delete item or all selected items (asks y/n)\n" +
 		"  f        auto-fix invalid item (rewrites bad frontmatter / hook entry)\n" +
 		"  F        bulk auto-fix every invalid item in the tree\n" +
-		"  p        place item — pick which (Origin × Scope) cells project\n" +
+		"  p        place item or compatible selected items — pick cells\n" +
 		"           the item from the library; bytes live once in\n" +
 		"           ~/.lazyagent/library and project back to each chosen cell\n" +
 		"  R        resync drifted shared item — or resume a session (Sessions kind)\n" +
@@ -2177,13 +2282,14 @@ func helpText() string {
 		"           (MCP / Hook), JSON textarea for plain files / unknown\n" +
 		"           entries; ctrl+s save · ctrl+m toggle list mode · esc cancel\n" +
 		"  n        create new Skill / Agent / Prompt\n" +
-		"  i        install from a github.com / gist URL\n" +
+		"  i        install from a github.com URL\n" +
 		"  u        usage / cost summary across loaded sessions\n" +
 		"  b        context budget — passive token cost of installed items\n" +
 		"           tree rows show ~Nk badge: yellow ≥10k, red ≥25k\n" +
 		"  U        update an installed item to the origin's latest sha\n" +
 		"  Z        undo / restore from snapshots\n" +
 		"  !        doctor recommendations — apply checked rows (Place / Delete)\n" +
+		"  W        context health — unused / heavy / duplicate / invalid items\n" +
 		"  A        toggle all-local mode (fold every discovered project's items)\n" +
 		"  B        toggle Mode B (per-project subgroups under Local; needs A)\n" +
 		"  r        reload all sources\n" +
@@ -2200,21 +2306,40 @@ func confirmText(p pendingOp, _ string) string {
 	var lines []string
 	lines = append(lines, titleStyle.Render(p.verb()))
 	lines = append(lines, "")
-	lines = append(lines, "  "+p.item.Name+dimStyle.Render(
-		fmt.Sprintf("  (%s · %s · %s)", p.item.Origin, p.item.Kind, p.item.Scope)))
-	lines = append(lines, dimStyle.Render("  "+p.item.Path))
+	items := p.targetItems()
+	if len(items) > 1 {
+		lines = append(lines, fmt.Sprintf("  %d selected items", len(items)))
+		for _, it := range items {
+			lines = append(lines, dimStyle.Render(
+				fmt.Sprintf("  - %s  (%s · %s · %s)", it.Name, it.Origin, it.Kind, it.Scope)))
+		}
+	} else {
+		lines = append(lines, "  "+p.item.Name+dimStyle.Render(
+			fmt.Sprintf("  (%s · %s · %s)", p.item.Origin, p.item.Kind, p.item.Scope)))
+		lines = append(lines, dimStyle.Render("  "+p.item.Path))
+	}
 	lines = append(lines, "")
 	switch p.kind {
 	case pendDelete:
-		lines = append(lines, "Permanently remove from disk.")
+		if len(items) > 1 {
+			lines = append(lines, "Permanently remove each selected item from disk.")
+		} else {
+			lines = append(lines, "Permanently remove from disk.")
+		}
 	case pendFix:
-		lines = append(lines, dimStyle.Render("Reason: "+p.fix.Reason))
-		lines = append(lines, "")
-		lines = append(lines, "Proposed change:")
-		lines = append(lines, "")
-		lines = append(lines, fixDiffPreview(p.fix))
-		lines = append(lines, "")
-		lines = append(lines, dimStyle.Render("Re-validates after write; rolls back if still invalid."))
+		if len(p.fixes) > 1 {
+			lines = append(lines, fmt.Sprintf("Apply %d computed fixes.", len(p.fixes)))
+			lines = append(lines, "")
+			lines = append(lines, dimStyle.Render("Each item re-validates after write; rolls back if still invalid."))
+		} else {
+			lines = append(lines, dimStyle.Render("Reason: "+p.fix.Reason))
+			lines = append(lines, "")
+			lines = append(lines, "Proposed change:")
+			lines = append(lines, "")
+			lines = append(lines, fixDiffPreview(p.fix))
+			lines = append(lines, "")
+			lines = append(lines, dimStyle.Render("Re-validates after write; rolls back if still invalid."))
+		}
 	case pendMerge:
 		lines = append(lines, "Keep this entry as canonical and project it")
 		lines = append(lines, "into every cell its duplicates currently occupy.")
@@ -2466,6 +2591,9 @@ func (m Model) View() string {
 	} else if m.doctorOverlay != nil {
 		body = overlay(body, doctorOverlayText(*m.doctorOverlay),
 			innerW+gap+panelBorderW*2, contentH+panelBorderH)
+	} else if m.healthOverlay != nil {
+		body = overlay(body, healthOverlayText(*m.healthOverlay),
+			innerW+gap+panelBorderW*2, contentH+panelBorderH)
 	}
 	var statusLine string
 	switch {
@@ -2483,7 +2611,11 @@ func (m Model) View() string {
 		statusLine = " arrows move · space toggle · enter apply · esc cancel "
 	case m.syncing != nil:
 		if m.syncing.applied {
-			statusLine = " sync done · esc close "
+			if m.syncing.conflict {
+				statusLine = " sync conflict · o overwrite · esc close "
+			} else {
+				statusLine = " sync done · esc close "
+			}
 		} else {
 			statusLine = " sync · j/k navigate · y apply · o overwrite-on-conflict · esc cancel "
 		}
@@ -2510,6 +2642,8 @@ func (m Model) View() string {
 		default:
 			statusLine = " doctor · space toggle · a all · y apply · esc close "
 		}
+	case m.healthOverlay != nil:
+		statusLine = " health · j/k navigate · enter jump · d delete · p place · f fix · esc close "
 	default:
 		statusLine = m.defaultStatusLine()
 	}
@@ -2624,6 +2758,7 @@ func (m Model) renderTree(w, h int) string {
 			styled = dimStyle.Render(raw)
 		} else {
 			label := n.label
+			selected := false
 			drifted := false
 			invalid := false
 			warning := false
@@ -2635,6 +2770,7 @@ func (m Model) renderTree(w, h int) string {
 			// by definition, so the badge would just add noise.
 			if n.itemIdx >= 0 && n.itemIdx < len(m.items) {
 				it := m.items[n.itemIdx]
+				selected = m.selected[itemDupKey(it)]
 				if it.Shared && it.Origin != model.OriginShared {
 					label += " (s)"
 				}
@@ -2695,7 +2831,11 @@ func (m Model) renderTree(w, h int) string {
 					}
 				}
 			}
-			labelRow := indent + "  " + label
+			marker := " "
+			if selected {
+				marker = "✓"
+			}
+			labelRow := indent + marker + " " + label
 			labelMax := contentW
 			if badgeRaw != "" {
 				if w := runewidth.StringWidth(labelRow) + 1 + runewidth.StringWidth(badgeRaw); w > contentW {
@@ -2879,6 +3019,9 @@ func (m Model) renderDetail(w, h int) string {
 	wrapped = append(wrapped, dimStyle.Render(truncRunes(
 		fmt.Sprintf("%s · %s · %s", it.Origin, it.Kind, it.Scope), contentW)))
 	wrapped = append(wrapped, dimStyle.Render(truncRunes("path: "+it.Path, contentW)))
+	if it.ConfigKey != "" {
+		wrapped = append(wrapped, dimStyle.Render(truncRunes("entry: "+it.ConfigKey, contentW)))
+	}
 
 	// Validation banner (PRI-18). A red block for parse errors, a yellow
 	// strip for soft warnings — both go above the description so the user
@@ -2911,7 +3054,7 @@ func (m Model) renderDetail(w, h int) string {
 	// transcript on first access.
 	if c := m.detailContent(it); c != "" {
 		wrapped = append(wrapped, "")
-		wrapped = append(wrapped, m.renderMarkdown(it.Path, m.detailFmt, c, contentW)...)
+		wrapped = append(wrapped, m.renderMarkdown(it, m.detailFmt, c, contentW)...)
 	}
 
 	total := len(wrapped)
@@ -2970,8 +3113,8 @@ func (m Model) renderDetail(w, h int) string {
 //
 // On any error we fall back to a plain hard-wrap so the user still sees
 // the content.
-func (m Model) renderMarkdown(path string, f detailFormat, content string, contentW int) []string {
-	key := fmt.Sprintf("%s|%d|%d", path, f, contentW)
+func (m Model) renderMarkdown(it model.Item, f detailFormat, content string, contentW int) []string {
+	key := fmt.Sprintf("%s%d|%d", detailCachePrefix(it), f, contentW)
 	if cached, ok := m.glamourCache[key]; ok {
 		return cached
 	}
@@ -2992,6 +3135,13 @@ func (m Model) renderMarkdown(path string, f detailFormat, content string, conte
 	}
 	m.glamourCache[key] = out
 	return out
+}
+
+func detailCachePrefix(it model.Item) string {
+	if it.ConfigKey != "" {
+		return it.Path + "::" + it.ConfigKey + "|"
+	}
+	return it.Path + "|"
 }
 
 // detailContent picks what to feed into the glamour pipeline for the

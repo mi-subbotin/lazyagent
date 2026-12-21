@@ -8,6 +8,11 @@ const (
 	OriginClaude Origin = iota
 	OriginCodex
 	OriginGemini
+	// OriginAntigravity is Google Antigravity's plugin/config surface.
+	// It intentionally stays separate from Gemini even though both use
+	// ~/.gemini for some global config: Antigravity also has plugin
+	// bundles and workspace `.agents/` customisation.
+	OriginAntigravity
 	// OriginShared is the lazyagent canonical store at ~/.lazyagent/store.
 	// Items here are projected (via symlink or copy) into the per-tool
 	// directories so a single canonical file feeds Claude, Codex and
@@ -23,6 +28,8 @@ func (o Origin) String() string {
 		return "Codex"
 	case OriginGemini:
 		return "Gemini"
+	case OriginAntigravity:
+		return "Antigravity"
 	case OriginShared:
 		return "Shared"
 	}
@@ -40,6 +47,8 @@ func ParseOrigin(s string) (Origin, bool) {
 		return OriginCodex, true
 	case "Gemini":
 		return OriginGemini, true
+	case "Antigravity":
+		return OriginAntigravity, true
 	case "Shared":
 		return OriginShared, true
 	}

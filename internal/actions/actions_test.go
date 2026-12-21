@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/mi-subbotin/lazyagent/internal/model"
+	"github.com/mi-subbotin/lazyagent/internal/parse"
 )
 
 func TestDelete_StorageFile(t *testing.T) {
@@ -190,6 +191,52 @@ func TestPlace_HookEntry_AppendsToExistingTarget(t *testing.T) {
 	}
 	if !strings.Contains(s, `"preexisting"`) {
 		t.Errorf("target lost pre-existing hook:\n%s", s)
+	}
+}
+
+func TestPlace_HookEntry_DoesNotDuplicateExistingProjection(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+
+	project := filepath.Join(home, "proj")
+	localSettings := filepath.Join(project, ".claude", "settings.json")
+	if err := os.MkdirAll(filepath.Dir(localSettings), 0o755); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	body := `{"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type":"command","command": "echo once"}]}]}}`
+	if err := os.WriteFile(localSettings, []byte(body), 0o644); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+
+	it := model.Item{
+		Origin:    model.OriginClaude,
+		Kind:      model.KindHook,
+		Scope:     model.ScopeLocal,
+		Storage:   model.StorageEntry,
+		Path:      localSettings,
+		ConfigKey: "hooks/PreToolUse/0/hooks/0",
+	}
+	targets := []ProjectionTarget{
+		{model.OriginClaude, model.ScopeLocal},
+		{model.OriginClaude, model.ScopeGlobal},
+	}
+	if err := Place(it, targets, PlaceOpts{ProjectDir: project}); err != nil {
+		t.Fatalf("Place hook: %v", err)
+	}
+	if err := Place(it, targets, PlaceOpts{ProjectDir: project}); err != nil {
+		t.Fatalf("Place hook again: %v", err)
+	}
+	data, _, err := parse.Read(filepath.Join(home, ".claude", "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	arrAny, ok := parse.Get(data, "hooks/PreToolUse")
+	if !ok {
+		t.Fatal("missing projected hook")
+	}
+	arr := arrAny.([]any)
+	if len(arr) != 1 {
+		t.Fatalf("projected hook groups = %d, want 1: %#v", len(arr), arr)
 	}
 }
 

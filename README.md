@@ -9,7 +9,7 @@ hero so the layout already matches the eventual design.
 
 <h1 align="center">🦥 lazyagent</h1>
 
-<p align="center"><b>A lazygit-style TUI for skills, subagents, MCP servers, prompts and memory across Claude Code, Codex and Gemini CLI — one tree, one hotkey to share between tools.</b></p>
+<p align="center"><b>A lazygit-style TUI for skills, subagents, MCP servers, prompts and memory across Claude Code, Codex, Gemini CLI and Antigravity — one tree, one hotkey to share between tools.</b></p>
 
 <p align="center">
   <a href="https://github.com/mi-subbotin/lazyagent/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/mi-subbotin/lazyagent/actions/workflows/ci.yml/badge.svg"></a>
@@ -41,7 +41,7 @@ hero so the layout already matches the eventual design.
 
 <p align="center"><sub>Split-pane tree on the left, glamour-rendered detail on the right. <code>j</code>/<code>k</code> to navigate, <code>tab</code> to drill in, <code>?</code> for help.</sub></p>
 
-> **TL;DR** — One TUI for every Claude Code, Codex and Gemini CLI artifact in your home directory. Browse, edit, **place** a single canonical version into the lazyagent library and project it into all three tools, install skills/agents from any public GitHub repo. Local-first, no telemetry, brew-installable.
+> **TL;DR** — One TUI for every Claude Code, Codex, Gemini CLI and Antigravity artifact in your home directory. Browse, edit, **place** a single canonical version into the lazyagent library and project it into supported tools, install skills/agents from any public GitHub repo, and spot stale context before it eats your budget. Local-first, no telemetry, brew-installable.
 
 ---
 
@@ -64,10 +64,10 @@ hero so the layout already matches the eventual design.
 
 ## Why
 
-Three CLIs, three home directories, three ways of doing the same thing. If you use Claude Code, Codex and Gemini CLI in the same week you end up with:
+Four agent tools, four home directories, four ways of doing the same thing. If you use Claude Code, Codex, Gemini CLI and Antigravity in the same week you end up with:
 
-- **Three parallel hierarchies** — `~/.claude/`, `~/.codex/` (+ `~/.agents/`), `~/.gemini/` — each with its own skills/, agents/, prompts/, memory file and MCP config.
-- **Duplicates by hand**: the only way to use a skill in all three tools is to `cp -r` it, which forks the moment you edit one copy.
+- **Parallel hierarchies** — `~/.claude/`, `~/.codex/` (+ `~/.agents/`), `~/.gemini/`, Antigravity plugin bundles — each with its own skills/, agents/, prompts/, memory/rules file and MCP config.
+- **Duplicates by hand**: the only way to use a skill in multiple tools is to `cp -r` it, which forks the moment you edit one copy.
 - **No common view**: there's no way to see at a glance which prompts you have, which MCP servers are wired up, or which agent is project-local vs global.
 
 `lazyagent` puts all of that in a single tree and — through a single unified `place` action — keeps **one canonical copy** of each item in `~/.lazyagent/library/` and projects it into every tool you pick via symlinks (or copies on cloud-synced volumes), so editing one place updates everywhere.
@@ -122,22 +122,108 @@ Local-scope rows show only when `lazyagent` is launched from a directory that co
 
 ## Features
 
-| Feature                                    | Claude | Codex | Gemini |
-| ------------------------------------------ | :----: | :---: | :----: |
-| Skills (`SKILL.md` + assets)               |   ✓    |   ✓   |   ✓    |
-| Subagents                                  |   ✓    |   ✓ ¹ |   ✓    |
-| MCP servers                                |   ✓    |   ✓   |   ✓    |
-| Prompts / slash commands                   |   ✓    |   ✓   |   ✓ ²  |
-| Memory file (`CLAUDE.md`/`AGENTS.md`/...)  |   ✓    |   ✓   |   ✓    |
-| Hooks (PreToolUse / PostToolUse / …)       |   ✓ ⁴  |   —   |   —    |
-| Place to library + projections (`p`)       |   ✓    |   ✓ ³ |   ✓ ³  |
-| Inline edit (`E`) + external editor (`e`)  |   ✓    |   ✓   |   ✓    |
-| Drift detection + resync (`R`)             |   ✓    |   ✓   |   ✓    |
+| Feature                                    | Claude | Codex | Gemini | Antigravity |
+| ------------------------------------------ | :----: | :---: | :----: | :---------: |
+| Skills (`SKILL.md` + assets)               |   ✓    |   ✓   |   ✓    |      ✓      |
+| Subagents                                  |   ✓    |   ✓ ¹ |   ✓    |      ✓      |
+| MCP servers                                |   ✓    |   ✓   |   ✓    |      ✓      |
+| Prompts / slash commands                   |   ✓    |   ✓   |   ✓ ²  |      —      |
+| Memory / rules                             |   ✓    |   ✓   |   ✓    |      ✓      |
+| Hooks (PreToolUse / PostToolUse / …)       |   ✓    |   —   |   ✓    |      ✓      |
+| Place to library + projections (`p`)       |   ✓    |   ✓ ³ |   ✓ ³  | read-only ⁴ |
+| Inline edit (`E`) + external editor (`e`)  |   ✓    |   ✓   |   ✓    |      ✓      |
+| Drift detection + resync (`R`)             |   ✓    |   ✓   |   ✓    |      —      |
+| Context Health (`W`)                       |   ✓    |   ✓   |   ✓    |      ✓      |
 
-¹ Codex agents are stored as `[profiles.<name>]` entries in `config.toml`; format conversion to/from `agent.md` is deferred (PRI-68).<br>
-² Gemini commands are TOML; conversion from Claude/Codex markdown is deferred (PRI-68).<br>
-³ The place picker greys out cells that need format conversion until PRI-68 lands. MCP/Hook entry-shape items are also deferred from `p` (PRI-69) — use the legacy CLI flow for now.<br>
-⁴ Codex / Gemini hook adapters are deferred — formats need verification on a live install (PRI-57).
+¹ Codex agents are stored as `[profiles.<name>]` entries in `config.toml`; `p` can promote them to library `agent.md` and regenerate Codex profile projections.<br>
+² Gemini commands are TOML; `p` can promote them to library prompts and regenerate Gemini TOML command projections.<br>
+³ File/dir items use the library. Entry-shaped MCP/Hook/Profile items skip the library and can be placed between Global/Local scopes within the same tool; cross-tool entry conversion is still deferred.<br>
+⁴ Antigravity starts read-only because plugin bundles can contain multiple artifact kinds as one install unit. It still participates in search, detail, health, edit, duplicate and budget views.
+
+## Killer workflows
+
+### Context Health (`W`)
+
+Open the dashboard when you want to prune passive context instead of
+guessing which files matter. It groups loaded items by signal:
+
+```text
+Context Health
+
+Heavy + unused
+> terraform-guide
+    Claude/Skills · Global · last seen 80d ago · used 0 in 30d · ~31k tokens
+
+Duplicate
+  summarize
+    Codex/Commands · Global · seen today · used 4 in 30d
+```
+
+From the dashboard: `enter` jumps to the item in the tree, `d` opens a
+delete confirmation, `p` opens Place for the item, and `f` fixes invalid
+frontmatter / hook entries.
+
+### Antigravity view
+
+Antigravity plugin bundles show up as their own Origin so Gemini CLI
+items and Antigravity plugin items do not blur together:
+
+```text
+Antigravity
+  Skills
+    Global
+      triage [review-pack]
+  Agents
+    Global
+      reviewer [review-pack]
+  MCP
+    Global
+      linear [review-pack]
+  Hooks
+    Global
+      PreToolUse:Bash [review-pack]
+```
+
+Global Antigravity files are read from `~/.gemini/config`; project-local
+customisations are read from `<project>/.agents`.
+
+### Capability matrix
+
+Projection support is now registered in one internal matrix instead of
+being re-decided separately by the picker, sync planner and docs. That
+keeps rules like these consistent:
+
+```text
+Claude Skill      -> link projection
+Codex Agent       -> lossy generated profile
+Gemini Prompt     -> lossy generated TOML command
+Antigravity Skill -> read-only plugin artifact
+MCP / Hook        -> same-origin Global ↔ Local config entry
+```
+
+### Transactional bulk actions
+
+Use `space` to select multiple tree rows, then run an action. Bulk delete
+creates one restore snapshot for the whole selected set:
+
+```text
+Delete
+
+  5 selected items
+  - docker-debug  (Claude · Skills · Global)
+  - old-reviewer  (Gemini · Agents · Global)
+
+y to confirm · n / esc to cancel
+```
+
+Restore from `Z` brings the batch back as one unit.
+
+### Config entry identity
+
+MCP servers, profiles and hooks are compared by normalized entry content
+instead of just by file path. Re-running `p` on a hook already projected
+to the other scope is idempotent; a different hook under the same event
+still appends safely.
 
 <p align="center">
   <img src="assets/detail-zoom.png" alt="lazyagent — fullscreen detail view of a SKILL.md, glamour-styled markdown body" width="860">
@@ -158,19 +244,35 @@ fallbacks for the GitHub crawler that doesn't render videos.
   h/l      collapse / expand group
   tab      open item full-screen / back out (toggle)
   enter    same as tab (drill into item or expand group)
-  space    page down in fullscreen detail
+  space    select item in tree / page down in fullscreen detail
   g / G    jump to top / end in fullscreen detail
   /        filter items by name/description
   esc      clear filter / cancel filter editor / cancel confirm
   t        toggle JSON / TOML for MCP entries
-  d        delete item (asks y/n)
-  p        place item — pick which (Origin × Scope) cells project the
-           item from the library; bytes live once in ~/.lazyagent/library
-           and project back to each chosen cell (replaces legacy c/m/x/s)
-  R        resync drifted library item (canonical / tool wins)
-  e        open in $EDITOR (external)
-  E        edit in built-in editor (ctrl+s save · esc cancel)
+  d        delete item or all selected items (asks y/n)
+  f        auto-fix invalid item (frontmatter / hook entry)
+  F        bulk auto-fix every invalid item in the tree
+  p        place item or compatible selected items — pick which
+           (Origin × Scope) cells project the item
+  R        resync drifted shared item — or resume a session
+  S        sync-all: bulk Place every shareable global item
+  M        merge duplicates (keep this one, project to all)
+  >        convert Skill → Agent
+  T        resume a session in a new terminal tab
+  H        toggle visibility of Private sessions
+  G        toggle visibility of subagent sessions
+  e        open in $EDITOR; StorageEntry edits only the JSON fragment
+  E        edit in built-in editor / form editor (ctrl+s save · esc cancel)
   n        create new Skill / Agent / Prompt
+  i        install from a github.com URL
+  u        usage / cost summary across loaded sessions
+  b        context budget for installed items
+  U        update an installed item to the origin's latest sha
+  Z        undo / restore from snapshots
+  !        doctor recommendations — apply checked rows
+  W        context health — unused / heavy / duplicate / invalid items
+  A        toggle all-local mode
+  B        toggle Mode B (per-project Local groups; needs A)
   r        reload all sources
   ?        toggle this help (in-app)
   q        quit
@@ -188,8 +290,11 @@ fallbacks for the GitHub crawler that doesn't render videos.
   agents/<name>/{agent.md, manifest.toml}
   prompts/<name>/{prompt.md, manifest.toml}
   memory/<name>/{memory.md, manifest.toml}
-  mcp/...                 (deferred — PRI-69)
 ```
+
+MCP servers, Codex profiles and hooks are entry-shaped: they live inside
+tool config files, so `p` projects them Global ↔ Local within the same
+tool instead of copying them into the library.
 
 Pressing `p` on any per-tool item opens a single picker:
 
@@ -232,6 +337,7 @@ default_origin   = "all"                            # all | claude | codex | gem
 claude           = true
 codex            = true
 gemini           = true
+antigravity      = true
 shared           = false
 
 [install]
@@ -339,15 +445,22 @@ For bug reports, please attach `lazyagent logs tail` output — the [`bug_report
 
 ## Roadmap
 
-- [x] Read-only TUI MVP across Claude / Codex / Gemini
+- [x] Read-only TUI MVP across Claude / Codex / Gemini / Antigravity
 - [x] Unified place picker (`p`) — Origin × Scope matrix backed by a single library copy (PRI-65)
 - [x] Inline editor with mtime conflict detection (`E`)
-- [x] Shared canonical store + symlink projector + drift detection (`s` / `R`)
+- [x] Shared canonical library + symlink projector + drift detection (`p` / `R`)
+- [x] GitHub install for skills / agents / prompts (`i`, `lazyagent install`)
+- [x] Global project indexer + all-local view (`A`)
+- [x] Browse and resume historical sessions (`R`, `T`)
+- [x] One-button sync of shareable global items (`S`, `lazyagent library sync`)
+- [x] Context Health dashboard for unused / heavy / duplicate / invalid items (`W`)
+- [x] Antigravity read-only adapter for plugins, `.agents/`, `hooks.json`, `mcp_config.json`
+- [x] Capability matrix registry for tool/kind projection support
+- [x] Config-entry identity for idempotent hook/MCP/profile placement
+- [x] Bulk delete snapshots selected items as one restore unit
 - [ ] [Backlog: editing all tool-specific configs from one place (`PRI-1`)](https://linear.app/obscurectl/issue/PRI-1)
-- [ ] [Backlog: GitHub install for skills / agents (`PRI-3`)](https://linear.app/obscurectl/issue/PRI-3)
-- [ ] [Backlog: Global search across the whole tree (`PRI-4`)](https://linear.app/obscurectl/issue/PRI-4)
-- [ ] [Backlog: Browse historical sessions across tools (`PRI-5`)](https://linear.app/obscurectl/issue/PRI-5)
-- [ ] [Backlog: One-button sync of every shareable item (`PRI-27`)](https://linear.app/obscurectl/issue/PRI-27)
+- [ ] Cross-tool entry conversion for MCP / hooks / profiles
+- [ ] Antigravity write support for installing/updating whole plugin bundles
 
 ## Privacy
 

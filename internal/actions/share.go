@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/mi-subbotin/lazyagent/internal/capabilities"
 	"github.com/mi-subbotin/lazyagent/internal/model"
 	"github.com/mi-subbotin/lazyagent/internal/store"
 )
@@ -44,19 +45,7 @@ func canShareKind(k model.Kind, s model.Storage) bool {
 // codex profile entry, md → gemini TOML file). Combos that have no
 // projector at all stay false — the TUI greys those cells out.
 func canProjectTo(k model.Kind, target model.Origin) bool {
-	switch k {
-	case model.KindSkill, model.KindMemory:
-		return true
-	case model.KindAgent:
-		// All three tools supported: Claude/Gemini lossless,
-		// Codex via md→profile entry generator.
-		return true
-	case model.KindPrompt:
-		// All three tools supported: Claude/Codex lossless,
-		// Gemini via md→TOML generator.
-		return true
-	}
-	return false
+	return capabilities.CanProject(k, target)
 }
 
 // isLossyProjection reports whether projecting `k` to `target` requires
@@ -64,13 +53,7 @@ func canProjectTo(k model.Kind, target model.Origin) bool {
 // The Place picker labels these cells `(lossy)` so users know edits
 // against the projected target won't survive a Resync canonical-wins.
 func isLossyProjection(k model.Kind, target model.Origin) bool {
-	switch k {
-	case model.KindAgent:
-		return target == model.OriginCodex
-	case model.KindPrompt:
-		return target == model.OriginGemini
-	}
-	return false
+	return capabilities.IsLossy(k, target)
 }
 
 // IsLossyProjection is the exported form for the TUI picker.

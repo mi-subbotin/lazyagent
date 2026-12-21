@@ -16,6 +16,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -34,9 +35,9 @@ const cacheTTL = time.Hour
 
 // fileEntry is one cached session file's scan result.
 type fileEntry struct {
-	Path             string               `json:"path"`
-	ModTime          time.Time            `json:"mtime"`
-	LastSeenPerName  map[string]time.Time `json:"last_seen_per_name"`
+	Path            string               `json:"path"`
+	ModTime         time.Time            `json:"mtime"`
+	LastSeenPerName map[string]time.Time `json:"last_seen_per_name"`
 }
 
 type cacheFile struct {
@@ -81,10 +82,15 @@ func loadLastSeen(items []model.Item, home string) error {
 	results := scanFiles(files, names, cachedByPath)
 
 	maxByName := map[string]time.Time{}
+	count30ByName := map[string]int{}
+	cutoff30 := time.Now().AddDate(0, 0, -30)
 	for _, e := range results {
 		for n, t := range e.LastSeenPerName {
 			if cur, ok := maxByName[n]; !ok || t.After(cur) {
 				maxByName[n] = t
+			}
+			if !t.Before(cutoff30) {
+				count30ByName[n]++
 			}
 		}
 	}
@@ -92,6 +98,10 @@ func loadLastSeen(items []model.Item, home string) error {
 		if t, ok := maxByName[items[idx].Name]; ok {
 			items[idx].LastSeen = t
 		}
+		if items[idx].Meta == nil {
+			items[idx].Meta = map[string]string{}
+		}
+		items[idx].Meta["use_count_30d"] = fmt.Sprintf("%d", count30ByName[items[idx].Name])
 	}
 
 	writeCache(cachePath, cacheFile{SessionFiles: sortedEntries(results), UpdatedAt: time.Now()})

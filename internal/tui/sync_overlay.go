@@ -40,6 +40,13 @@ func (m Model) updateSyncOverlay(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		case "esc", "enter", "q":
 			m.syncing = nil
 			return m, nil
+		case "o", "O":
+			if !s.conflict {
+				return m, nil
+			}
+			s.errs = actions.ApplyPlan(s.plan, true)
+			s.conflict = actions.IsSyncConflict(s.errs)
+			return m, m.afterSyncApply()
 		}
 		return m, nil
 	}

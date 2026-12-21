@@ -7,6 +7,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/mi-subbotin/lazyagent/internal/actions"
+	"github.com/mi-subbotin/lazyagent/internal/capabilities"
 	"github.com/mi-subbotin/lazyagent/internal/model"
 )
 
@@ -30,6 +31,7 @@ const (
 // PlaceConflicts surfaces unrelated content at any target path.
 type placePicker struct {
 	item      model.Item
+	items     []model.Item
 	origins   []model.Origin
 	scopes    []model.Scope
 	cells     [][]placeCell // [row=origin][col=scope]
@@ -59,8 +61,27 @@ type placeCell struct {
 // own (Origin, Scope) is pre-checked so the user does not accidentally
 // orphan the source by hitting enter immediately.
 func newPlacePicker(it model.Item, projectDir string) (*placePicker, error) {
+	return newPlacePickerForItems([]model.Item{it}, projectDir)
+}
+
+func newPlacePickerForItems(items []model.Item, projectDir string) (*placePicker, error) {
+	if len(items) == 0 {
+		return nil, fmt.Errorf("nothing selected")
+	}
+	it := items[0]
 	if !actions.CanPlace(it) {
 		return nil, fmt.Errorf("can't place %s items of this shape (yet)", it.Kind)
+	}
+	for _, other := range items[1:] {
+		if !actions.CanPlace(other) {
+			return nil, fmt.Errorf("can't place %s items of this shape (yet)", other.Kind)
+		}
+		if other.Kind != it.Kind || other.Storage != it.Storage {
+			return nil, fmt.Errorf("bulk place needs items with the same kind/storage")
+		}
+		if (other.Storage == model.StorageEntry && !actions.IsLossyReverseSource(other)) != (it.Storage == model.StorageEntry && !actions.IsLossyReverseSource(it)) {
+			return nil, fmt.Errorf("bulk place needs compatible item shapes")
+		}
 	}
 
 	current := map[actions.ProjectionTarget]bool{}
@@ -68,7 +89,7 @@ func newPlacePicker(it model.Item, projectDir string) (*placePicker, error) {
 		current[t] = true
 	}
 
-	origins := []model.Origin{model.OriginClaude, model.OriginCodex, model.OriginGemini}
+	origins := capabilities.ToolOrigins()
 	scopes := []model.Scope{model.ScopeGlobal, model.ScopeLocal}
 	// Reverse-lossy sources (codex profile, gemini TOML) wear a
 	// StorageEntry / StorageFile-with-toml shape but Place takes them
@@ -118,6 +139,7 @@ func newPlacePicker(it model.Item, projectDir string) (*placePicker, error) {
 	cr, cc := firstEnabledCell(cells)
 	return &placePicker{
 		item:      it,
+		items:     append([]model.Item(nil), items...),
 		origins:   origins,
 		scopes:    scopes,
 		cells:     cells,
@@ -188,10 +210,14 @@ func (m Model) updatePlacePick(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			}
 		}
 		opts := actions.PlaceOpts{ProjectDir: m.projectDir}
-		cs, err := actions.PlaceConflicts(p.item, targets, opts)
-		if err != nil {
-			m.setToast("place: " + err.Error())
-			return m, nil
+		var cs []actions.ShareConflict
+		for _, it := range p.items {
+			itemConflicts, err := actions.PlaceConflicts(it, targets, opts)
+			if err != nil {
+				m.setToast("place: " + err.Error())
+				return m, nil
+			}
+			cs = append(cs, itemConflicts...)
 		}
 		if len(cs) > 0 {
 			p.phase = placePhaseConfirm
@@ -224,20 +250,37 @@ func (m Model) updatePlaceConfirm(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m Model) commitPlace(targets []actions.ProjectionTarget, overwrite bool) (tea.Model, tea.Cmd) {
-	it := m.placePicker.item
+	items := append([]model.Item(nil), m.placePicker.items...)
+	if len(items) == 0 {
+		items = []model.Item{m.placePicker.item}
+	}
 	m.placePicker = nil
 
 	opts := actions.PlaceOpts{ProjectDir: m.projectDir, Overwrite: overwrite}
-	if err := actions.Place(it, targets, opts); err != nil {
-		m.setToast("place: " + err.Error())
-		return m, nil
+	for _, it := range items {
+		if err := actions.Place(it, targets, opts); err != nil {
+			m.setToast("place: " + err.Error())
+			return m, nil
+		}
 	}
+	for _, it := range items {
+		m.invalidateBodyCache(it.Path)
+	}
+	m.selected = map[string]bool{}
+	if len(items) > 1 {
+		m.setToast(fmt.Sprintf("placed %d items → %s", len(items), joinPlaceTargets(targets)))
+		if len(targets) == 0 {
+			m.setToast(fmt.Sprintf("placed %d items — library only", len(items)))
+		}
+		m.loading = true
+		return m, m.loadCmd()
+	}
+	it := items[0]
 	if len(targets) == 0 {
 		m.setToast(fmt.Sprintf("placed %s — library only", it.Name))
 	} else {
 		m.setToast(fmt.Sprintf("placed %s → %s", it.Name, joinPlaceTargets(targets)))
 	}
-	m.invalidateBodyCache(it.Path)
 	m.loading = true
 	return m, m.loadCmd()
 }
@@ -258,7 +301,11 @@ func placePickerText(p placePicker) string {
 		return placeConfirmText(p)
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "Place %s (%s):\n\n", p.item.Name, p.item.Kind)
+	if len(p.items) > 1 {
+		fmt.Fprintf(&b, "Place %d %s items:\n\n", len(p.items), p.item.Kind)
+	} else {
+		fmt.Fprintf(&b, "Place %s (%s):\n\n", p.item.Name, p.item.Kind)
+	}
 	if p.item.Storage == model.StorageEntry {
 		b.WriteString("Library: n/a  (entries live inside per-tool config files)\n\n")
 	} else {
@@ -329,7 +376,11 @@ func placeConfirmText(p placePicker) string {
 		fmt.Fprintf(&b, "  %s — %s at %s\n", c.Target, c.Kind, c.Path)
 	}
 	b.WriteString("\nThe library copy of ")
-	b.WriteString(p.item.Name)
+	if len(p.items) > 1 {
+		fmt.Fprintf(&b, "%d selected items", len(p.items))
+	} else {
+		b.WriteString(p.item.Name)
+	}
 	b.WriteString(" will replace each.\n\n")
 	b.WriteString("[o] overwrite all  [esc] back to picker  [q] cancel")
 	return b.String()

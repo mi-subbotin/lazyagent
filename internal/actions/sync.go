@@ -26,6 +26,7 @@ import (
 	"fmt"
 	"sort"
 
+	"github.com/mi-subbotin/lazyagent/internal/capabilities"
 	"github.com/mi-subbotin/lazyagent/internal/model"
 )
 
@@ -114,7 +115,7 @@ func (p Plan) Mutating() bool {
 // per-tool side but still imported / projected to the supported
 // targets — half-coverage is better than nothing.
 func SyncAll(items []model.Item) Plan {
-	allTargets := []model.Origin{model.OriginClaude, model.OriginCodex, model.OriginGemini}
+	allTargets := capabilities.ToolOrigins()
 
 	// First pass: build a name → source item table, deduping across
 	// tools. Source preference is the tool that has the item already
@@ -130,10 +131,11 @@ func SyncAll(items []model.Item) Plan {
 	}
 	seen := map[key]seenItem{}
 	originRank := map[model.Origin]int{
-		model.OriginClaude: 0,
-		model.OriginCodex:  1,
-		model.OriginGemini: 2,
-		model.OriginShared: -1,
+		model.OriginClaude:      0,
+		model.OriginCodex:       1,
+		model.OriginGemini:      2,
+		model.OriginAntigravity: 3,
+		model.OriginShared:      -1,
 	}
 
 	for _, it := range items {

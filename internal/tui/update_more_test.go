@@ -46,8 +46,8 @@ func TestPlacePickerOpensOnSkill(t *testing.T) {
 	if m.placePicker == nil {
 		t.Fatal("p on a skill should open the place picker")
 	}
-	if len(m.placePicker.cells) != 3 {
-		t.Errorf("expected 3 origin rows, got %d", len(m.placePicker.cells))
+	if len(m.placePicker.cells) != 4 {
+		t.Errorf("expected 4 origin rows, got %d", len(m.placePicker.cells))
 	}
 	m = feed(t, m, "esc")
 	if m.placePicker != nil {

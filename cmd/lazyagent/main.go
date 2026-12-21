@@ -22,6 +22,7 @@ import (
 	"github.com/mi-subbotin/lazyagent/internal/model"
 	"github.com/mi-subbotin/lazyagent/internal/parse"
 	"github.com/mi-subbotin/lazyagent/internal/sources"
+	"github.com/mi-subbotin/lazyagent/internal/sources/antigravity"
 	"github.com/mi-subbotin/lazyagent/internal/sources/claude"
 	"github.com/mi-subbotin/lazyagent/internal/sources/codex"
 	"github.com/mi-subbotin/lazyagent/internal/sources/gemini"
@@ -212,6 +213,9 @@ func main() {
 		}
 		if cfg.Tools.Gemini {
 			srcs = append(srcs, gemini.Source{})
+		}
+		if cfg.Tools.Antigravity {
+			srcs = append(srcs, antigravity.Source{})
 		}
 		// The shared store source is always loaded — it returns no items
 		// when nothing has been shared yet, so it is safe to keep on. The

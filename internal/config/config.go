@@ -50,10 +50,11 @@ type UIConfig struct {
 
 // ToolsConfig — which adapters to load.
 type ToolsConfig struct {
-	Claude bool `toml:"claude"`
-	Codex  bool `toml:"codex"`
-	Gemini bool `toml:"gemini"`
-	Shared bool `toml:"shared"`
+	Claude      bool `toml:"claude"`
+	Codex       bool `toml:"codex"`
+	Gemini      bool `toml:"gemini"`
+	Antigravity bool `toml:"antigravity"`
+	Shared      bool `toml:"shared"`
 }
 
 // InstallConfig — github-install cache (PRI-3).
@@ -116,10 +117,11 @@ func Default() *Config {
 			DefaultOrigin: "all",
 		},
 		Tools: ToolsConfig{
-			Claude: true,
-			Codex:  true,
-			Gemini: true,
-			Shared: false,
+			Claude:      true,
+			Codex:       true,
+			Gemini:      true,
+			Antigravity: true,
+			Shared:      false,
 		},
 		Install: InstallConfig{
 			CacheDir:    "~/.lazyagent/cache",

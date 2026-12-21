@@ -47,28 +47,52 @@ var ErrTargetExists = errors.New("target already exists")
 // removal for Claude/Gemini, SQLite archive for Codex) and routed
 // through DeleteSession before the Storage switch.
 func Delete(it model.Item) error {
-	if it.Kind == model.KindSession {
-		return DeleteSession(it)
-	}
 	if _, err := backup.Create("delete", []model.Item{it}); err != nil {
 		return err
 	}
-	var actErr error
-	switch it.Storage {
-	case model.StorageFile:
-		actErr = os.Remove(it.Path)
-	case model.StorageDir:
-		actErr = os.RemoveAll(filepath.Dir(it.Path))
-	case model.StorageEntry:
-		actErr = deleteEntry(it)
-	default:
-		return ErrUnsupported
-	}
-	if actErr != nil {
-		return actErr
+	if err := deleteWithoutSnapshot(it); err != nil {
+		return err
 	}
 	_ = backup.Prune(backup.LoadKeepLast())
 	return nil
+}
+
+// DeleteMany removes a selected batch behind one backup snapshot. It is
+// the transactional bulk surface used by the TUI: restore can bring the
+// whole batch back as one unit instead of one snapshot per row.
+func DeleteMany(items []model.Item) error {
+	if len(items) == 0 {
+		return nil
+	}
+	if len(items) == 1 {
+		return Delete(items[0])
+	}
+	if _, err := backup.Create("delete-bulk", items); err != nil {
+		return err
+	}
+	for _, it := range items {
+		if err := deleteWithoutSnapshot(it); err != nil {
+			return err
+		}
+	}
+	_ = backup.Prune(backup.LoadKeepLast())
+	return nil
+}
+
+func deleteWithoutSnapshot(it model.Item) error {
+	if it.Kind == model.KindSession {
+		return DeleteSession(it)
+	}
+	switch it.Storage {
+	case model.StorageFile:
+		return os.Remove(it.Path)
+	case model.StorageDir:
+		return os.RemoveAll(filepath.Dir(it.Path))
+	case model.StorageEntry:
+		return deleteEntry(it)
+	default:
+		return ErrUnsupported
+	}
 }
 
 func copyFile(src, dst string) error {

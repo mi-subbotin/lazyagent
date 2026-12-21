@@ -1,6 +1,7 @@
 package actions
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -9,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/mi-subbotin/lazyagent/internal/backup"
+	"github.com/mi-subbotin/lazyagent/internal/capabilities"
 	"github.com/mi-subbotin/lazyagent/internal/model"
 	"github.com/mi-subbotin/lazyagent/internal/parse"
 	"github.com/mi-subbotin/lazyagent/internal/store"
@@ -207,7 +209,7 @@ func CurrentPlaceProjections(it model.Item, projectDir string) []ProjectionTarge
 		scopes = append(scopes, model.ScopeLocal)
 	}
 	var out []ProjectionTarget
-	for _, t := range []model.Origin{model.OriginClaude, model.OriginCodex, model.OriginGemini} {
+	for _, t := range capabilities.ToolOrigins() {
 		if !canProjectTo(it.Kind, t) {
 			continue
 		}
@@ -641,21 +643,19 @@ func placeEntry(it model.Item, targets []ProjectionTarget, opts PlaceOpts) error
 // else has to go through copyHookEntry's append-style write, which is
 // always treated as a new projection.
 func currentEntryProjections(it model.Item, projectDir string) []ProjectionTarget {
-	if it.Kind == model.KindHook {
-		return []ProjectionTarget{{Origin: it.Origin, Scope: it.Scope}}
-	}
 	scopes := []model.Scope{model.ScopeGlobal}
 	if projectDir != "" {
 		scopes = append(scopes, model.ScopeLocal)
 	}
 	var out []ProjectionTarget
 	for _, s := range scopes {
-		path, key, err := entryTargetPath(it, ProjectionTarget{Origin: it.Origin, Scope: s}, projectDir)
+		t := ProjectionTarget{Origin: it.Origin, Scope: s}
+		path, key, err := entryTargetPath(it, t, projectDir)
 		if err != nil {
 			continue
 		}
-		if _, _, err := parse.ReadEntry(path, key); err == nil {
-			out = append(out, ProjectionTarget{Origin: it.Origin, Scope: s})
+		if sameEntryIdentity(it, path, key) {
+			out = append(out, t)
 		}
 	}
 	return out
@@ -680,8 +680,10 @@ func entryConflicts(it model.Item, add []ProjectionTarget, projectDir string) []
 		if path == it.Path && key == it.ConfigKey {
 			continue
 		}
-		_, _, err = parse.ReadEntry(path, key)
-		if err != nil {
+		if !entryExists(path, key, it.Kind) {
+			continue
+		}
+		if sameEntryIdentity(it, path, key) {
 			continue
 		}
 		out = append(out, ShareConflict{Target: t.Origin, Path: path + " :: " + key, Kind: "entry"})
@@ -803,7 +805,129 @@ func placeHookProjection(it model.Item, t ProjectionTarget, projectDir string) e
 	if t.Scope == it.Scope {
 		return nil // source cell — no-op.
 	}
+	path, key, err := entryTargetPath(it, t, projectDir)
+	if err != nil {
+		return err
+	}
+	if sameEntryIdentity(it, path, key) {
+		return nil
+	}
 	return copyHookEntry(it, projectDir)
+}
+
+func entryExists(path, key string, kind model.Kind) bool {
+	if kind != model.KindHook {
+		_, _, err := parse.ReadEntry(path, key)
+		return err == nil
+	}
+	data, _, err := parse.Read(path)
+	if err != nil {
+		return false
+	}
+	parts := parse.SplitKey(key)
+	if len(parts) < 2 || parts[0] != "hooks" {
+		return false
+	}
+	arr, ok := parse.Get(data, "hooks/"+parts[1])
+	if !ok {
+		return false
+	}
+	eventEntries, ok := arr.([]any)
+	return ok && len(eventEntries) > 0
+}
+
+func sameEntryIdentity(src model.Item, targetPath, targetKey string) bool {
+	srcID, ok := entryIdentity(src.Path, src.ConfigKey, src.Kind)
+	if !ok {
+		return false
+	}
+	if src.Kind != model.KindHook {
+		dstID, ok := entryIdentity(targetPath, targetKey, src.Kind)
+		return ok && dstID == srcID
+	}
+	return hookIdentityExists(targetPath, targetKey, srcID)
+}
+
+func entryIdentity(path, key string, kind model.Kind) (string, bool) {
+	if kind == model.KindHook {
+		return hookIdentity(path, key)
+	}
+	val, _, err := parse.ReadEntry(path, key)
+	if err != nil {
+		return "", false
+	}
+	return normalisedEntryIdentity(val), true
+}
+
+func hookIdentity(path, key string) (string, bool) {
+	parts := parse.SplitKey(key)
+	if len(parts) != 5 || parts[0] != "hooks" || parts[3] != "hooks" {
+		return "", false
+	}
+	data, _, err := parse.Read(path)
+	if err != nil {
+		return "", false
+	}
+	matcherAny, ok := parse.Get(data, strings.Join(parts[:3], "/"))
+	if !ok {
+		return "", false
+	}
+	matcherEntry, ok := matcherAny.(map[string]any)
+	if !ok {
+		return "", false
+	}
+	matcher, _ := matcherEntry["matcher"].(string)
+	inner, ok := parse.Get(data, key)
+	if !ok {
+		return "", false
+	}
+	return parts[1] + "\x00" + matcher + "\x00" + normalisedEntryIdentity(inner), true
+}
+
+func hookIdentityExists(path, key, want string) bool {
+	parts := parse.SplitKey(key)
+	if len(parts) < 2 || parts[0] != "hooks" {
+		return false
+	}
+	event := parts[1]
+	data, _, err := parse.Read(path)
+	if err != nil {
+		return false
+	}
+	arrAny, ok := parse.Get(data, "hooks/"+event)
+	if !ok {
+		return false
+	}
+	eventEntries, ok := arrAny.([]any)
+	if !ok {
+		return false
+	}
+	for _, eventEntryAny := range eventEntries {
+		eventEntry, ok := eventEntryAny.(map[string]any)
+		if !ok {
+			continue
+		}
+		matcher, _ := eventEntry["matcher"].(string)
+		innerHooks, ok := eventEntry["hooks"].([]any)
+		if !ok {
+			continue
+		}
+		for _, inner := range innerHooks {
+			got := event + "\x00" + matcher + "\x00" + normalisedEntryIdentity(inner)
+			if got == want {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func normalisedEntryIdentity(v any) string {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return fmt.Sprint(v)
+	}
+	return string(b)
 }
 
 // isMissingKey detects parse package's "key not found" error string.
