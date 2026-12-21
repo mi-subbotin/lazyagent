@@ -3,7 +3,8 @@ schema: spec-driven
 context: |
   lazyagent is a Go terminal application. Read WORKFLOW.md before any change.
   Each task requires its own Git worktree, branch and OpenSpec change before writing the proposal.
-  Discuss decisions in the owner's language.
+  Write all code and project artifacts in English only, including every OpenSpec file and Mermaid label.
+  Use the owner's preferred language only for conversation.
   Never include private backlog links, credentials or personal paths in committed artifacts.
   Test file operations in an isolated temporary home and project.
   No local items without a project. Preserve user files and unrelated config entries.
