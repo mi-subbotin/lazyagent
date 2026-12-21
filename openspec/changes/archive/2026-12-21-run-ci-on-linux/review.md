@@ -13,6 +13,6 @@ Run 50719471716 identified GO-2026-5970 and GO-2026-5320. Updated x/text to v0.3
 
 [GitHub Actions run 50719914743](https://github.com/mi-subbotin/lazyagent/actions/runs/50719914743) passed both jobs on ubuntu-slim with Go 1.27.5. [Vet, build and race tests](https://github.com/mi-subbotin/lazyagent/actions/runs/50719914743/job/156509513371) succeeded and govulncheck reported zero affected code paths. Pending release runner migration is outside the test job scope.
 
-## Release pending
+## Published in v0.7.0
 
-Latest published tag at review time was `v0.6.1`. Proposed tag **v0.6.2** for merged commit `d6194f6`. Security fixes for two dependencies require a patch release. Check the release runner and obtain release approval before tagging.
+[Release v0.7.0](https://github.com/mi-subbotin/lazyagent/releases/tag/v0.7.0) includes the dependency fixes and progressive startup in a single minor release from b3c5352. [Main CI](https://github.com/mi-subbotin/lazyagent/actions/runs/50723343334) and [publication](https://github.com/mi-subbotin/lazyagent/actions/runs/50723964625) succeeded. Verified both macOS archive checksums against the release manifest and Homebrew formula.
