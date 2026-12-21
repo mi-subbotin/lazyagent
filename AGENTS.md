@@ -12,6 +12,16 @@ Every development task requires a dedicated Git worktree and branch, starting be
 
 Read [WORKFLOW.md](WORKFLOW.md) before planning or implementing a task. The owner maintains the lazyagent backlog in Notion (read the URL from `.notion.local` when present, otherwise look for the owner’s `lazyagent` page). At session start check the list and relevant comments, then compare with active OpenSpec changes and the working tree. Use the task title because list numbers can move. If unavailable, disclose that and use the request and local specs. Keep private links out of public artifacts. Track unresolved work and decisions in the corresponding Notion item when authorized, otherwise report pending updates.
 
+### Check existing work before every task
+
+Before drafting an OpenSpec proposal or starting implementation, inspect `codex/legacy-work-in-progress` (snapshot `06bb1ae`). It contains unfinished Antigravity discovery, tool capabilities, bulk selection and actions, context health, usage tracking, config entry handling, rendering fixes and tests.
+
+Use `git show --stat 06bb1ae` to find relevant paths, then `git show 06bb1ae -- <path>` to inspect their changes without switching branches. If the snapshot is missing, fetch it with `git fetch origin codex/legacy-work-in-progress`. If unavailable, report that and continue from current code.
+
+Compare relevant work with current main and the task requirements. Note what can be reused in the proposal. Start from current main in the task worktree and adapt only the approved parts with tests. Keep the snapshot intact and never merge it wholesale.
+
+### Development workflow
+
 Every development task gets its own OpenSpec change and two Mermaid diagrams in proposal.md (Today and After), including fixes and small changes. Verify against code, run `sh openspec/check.sh <change-id>` and share the English proposal and requirements with the owner. Wait for explicit approval before implementation. Reconfirm scope changes. Verify locally, review the diff, write review.md and check GitHub CI. The owner controls merge to main. Archive only after merge. These gates also apply when using generated skills.
 
 ## Release versions
