@@ -1,5 +1,7 @@
 # Developing lazyagent with OpenSpec
 
+Write all code and project artifacts in English only, including specifications, diagrams, reports, commit messages and pull requests. Translate non-English backlog items when writing proposals.
+
 Every feature, fix, refactor and infrastructure task has one OpenSpec change, including small changes. Each independent task gets its own pair of diagrams. Checkboxes within a change describe steps toward the same outcome. Reading code, discussing ideas and maintaining the workflow itself need no product change.
 
 ## Start from the task
@@ -62,7 +64,7 @@ Follow the diagrams with a Names table (identifier, location, type, values, defa
 - `design.md` records choices, tradeoffs and recovery. A short rationale suffices for simple changes.
 - `tasks.md` maps numbered checkboxes to requirements and their tests. Keep post-merge follow-up in the backlog.
 
-**First approval.** Run `sh openspec/check.sh <change-id>`. It checks artifact presence, diagram fences and strict OpenSpec validation. It cannot evaluate diagram accuracy or approval. Present the diagrams, requirements, risks and open decisions in the owner's language. Wait for explicit approval before changing implementation or tests. If scope changes, revise the artifacts, validate and get renewed approval.
+**First approval.** Run `sh openspec/check.sh <change-id>`. It checks artifact presence, diagram fences and strict OpenSpec validation. It cannot evaluate diagram accuracy or approval. Present the English diagrams, requirements, risks and open decisions. Discuss them in the owner’s preferred language in chat. Wait for explicit approval before changing implementation or tests. If scope changes, revise the artifacts, validate and get renewed approval.
 
 ## Implement and verify
 

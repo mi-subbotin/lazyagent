@@ -1,5 +1,9 @@
 # lazyagent
 
+## Project language
+
+Write all project artifacts in English only. This includes code, identifiers, comments, tests, documentation, OpenSpec changes and specs, diagram labels, review reports, commit messages and pull requests. Translate task descriptions into English when recording them. Use the owner's preferred language for conversation only.
+
 ## Start here
 
 Use this file as the single project instruction file for all agents. Do not create a separate Claude instruction file.
@@ -8,7 +12,7 @@ Every development task requires a dedicated Git worktree and branch, starting be
 
 Read [WORKFLOW.md](WORKFLOW.md) before planning or implementing a task. The owner maintains the lazyagent backlog in Notion (read the URL from `.notion.local` when present, otherwise look for the owner’s `lazyagent` page). At session start check the list and relevant comments, then compare with active OpenSpec changes and the working tree. Use the task title because list numbers can move. If unavailable, disclose that and use the request and local specs. Keep private links out of public artifacts. Track unresolved work and decisions in the corresponding Notion item when authorized, otherwise report pending updates.
 
-Every development task gets its own OpenSpec change and two Mermaid diagrams in proposal.md (Today and After), including fixes and small changes. Verify against code, run `sh openspec/check.sh <change-id>` and show the proposal and requirements in the owner's language. Wait for explicit approval before implementation. Reconfirm scope changes. Verify locally, review the diff, write review.md and check GitHub CI. The owner controls merge to main. Archive only after merge. These gates also apply when using generated skills.
+Every development task gets its own OpenSpec change and two Mermaid diagrams in proposal.md (Today and After), including fixes and small changes. Verify against code, run `sh openspec/check.sh <change-id>` and share the English proposal and requirements with the owner. Wait for explicit approval before implementation. Reconfirm scope changes. Verify locally, review the diff, write review.md and check GitHub CI. The owner controls merge to main. Archive only after merge. These gates also apply when using generated skills.
 
 ## Build / run
 
