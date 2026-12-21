@@ -1,0 +1,28 @@
+schema: spec-driven
+
+context: |
+  lazyagent is a Go terminal application. Read WORKFLOW.md before any change.
+  Each task requires its own Git worktree, branch and OpenSpec change before writing the proposal.
+  Discuss decisions in the owner's language.
+  Never include private backlog links, credentials or personal paths in committed artifacts.
+  Test file operations in an isolated temporary home and project.
+  No local items without a project. Preserve user files and unrelated config entries.
+
+rules:
+  proposal:
+    - Start with exact headings "## Today" then "## After", each immediately followed by a fenced mermaid diagram, even for a small fix. See WORKFLOW.md.
+    - Trace Today from code before writing requirements. Reuse node IDs and positions in After. Label edges, mark (new) and (changed) nodes and use dashed arrows for removed paths.
+    - Add a Names table with exact identifiers, location, type, values and default. Include acceptance criteria, exclusions, risk, rollback and owner decisions.
+  specs:
+    - Use observable SHALL requirements with WHEN/THEN scenarios, including failures and preservation of existing data where relevant.
+  design:
+    - Explain significant choices, alternatives, constraints and recovery. Keep straightforward changes brief.
+  tasks:
+    - Use numbered checkboxes linking work to scenarios. Separate unit, functional and end-to-end checks and include local review.
+operations:
+  apply:
+    guidance:
+      - Run sh openspec/check.sh <change-id> and require explicit owner approval of this scope before implementation. Stop for reapproval if scope changes.
+  archive:
+    guidance:
+      - Require merged implementation, review.md and completed tasks. Follow WORKFLOW.md and validate all specs after archive.
