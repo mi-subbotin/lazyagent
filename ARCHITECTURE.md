@@ -12,7 +12,7 @@ go vet ./...
 go test ./...
 ```
 
-Module path is `lazyagent` (Go 1.24). Tests live next to the package they cover (`*_test.go`).
+See `go.mod` for the module path and Go version. Tests live next to the package they cover (`*_test.go`).
 
 ## Big picture
 
