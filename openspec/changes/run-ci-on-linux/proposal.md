@@ -24,6 +24,9 @@ flowchart LR
 | jobs.vuln.runs-on | .github/workflows/ci.yml | label | ubuntu-slim | previously macos-14 |
 | go | go.mod | Go version | 1.27.5 | previously 1.25.0 |
 | go-version-file | CI and release setup-go steps | path | go.mod | previously separate versions |
+| golang.org/x/text | go.mod | module | v0.39.0 | v0.30.0 |
+| github.com/yuin/goldmark | go.mod | module | v1.7.17 | v1.7.13 |
+| golang.org/x/mod | go.mod | module | v0.37.0 | v0.35.0 |
 
 ## Why
 
@@ -31,7 +34,7 @@ Run 50717856578 was cancelled before checkout because the macOS runner configura
 
 ## What Changes
 
-- Run both jobs on single-core Linux and align contributor instructions. Preserve existing checks, triggers and permissions.
+- Run both jobs on single-core Linux and align contributor instructions. Resolve the two reachable findings from the first successful scanner installation. Preserve existing checks, triggers and permissions.
 
 ## Capabilities
 
