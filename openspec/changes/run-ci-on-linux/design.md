@@ -7,4 +7,4 @@ Use ubuntu-slim for both jobs per the owner's minimal runner request. Keep setup
 ## Risks / Trade-offs
 Cold dependency builds may be slower on one core. Review job logs before merge.
 
-The first Linux run showed that govulncheck v1.11.0 requires Go 1.26 or later. Use the stable Go toolchain in the scanner job only, keeping project compilation and race tests on Go 1.25. Keep the same scanner and failure semantics.
+The first Linux run showed that govulncheck v1.11.0 requires Go 1.26 or later. After the owner requested a toolchain upgrade, use go.mod as the shared source for tests, scanning and release builds. Pin Go 1.27.5 without a redundant toolchain directive. Keep the same scanner and failure semantics.

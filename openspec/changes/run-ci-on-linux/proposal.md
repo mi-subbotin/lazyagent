@@ -12,8 +12,8 @@ flowchart LR
 flowchart LR
  A[PR or main push] -->|test and vuln| B["ubuntu-slim (changed)"]
  B -.->|removed| C[Cancelled before checkout]
- B -->|Go 1.25| D["Linux tests (new)"]
- B -->|stable Go| E["govulncheck (changed)"]
+ B -->|Go from go.mod| D["Linux tests (new)"]
+ B -->|Go from go.mod| E["govulncheck (changed)"]
 ```
 
 ## Names
@@ -22,7 +22,8 @@ flowchart LR
 | --- | --- | --- | --- | --- |
 | jobs.test.runs-on | .github/workflows/ci.yml | label | ubuntu-slim | previously macos-14 |
 | jobs.vuln.runs-on | .github/workflows/ci.yml | label | ubuntu-slim | previously macos-14 |
-| jobs.vuln.steps.setup-go | .github/workflows/ci.yml | Go version | stable | previously 1.25 |
+| go | go.mod | Go version | 1.27.5 | previously 1.25.0 |
+| go-version-file | CI and release setup-go steps | path | go.mod | previously separate versions |
 
 ## Why
 
@@ -44,4 +45,4 @@ None.
 
 ## Impact
 
-Red risk for .github/workflows/ci.yml and AGENTS.md. Acceptance requires Linux jobs to execute without a macOS test job. No changes to release publishing. Revert the workflow commit to roll back. The owner selected Linux only.
+Red risk for .github/workflows/ci.yml and AGENTS.md. Acceptance requires Linux jobs to execute without a macOS test job. Also review .github/workflows/release.yml for the version input only. No changes to release publishing. Revert the workflow commit to roll back. The owner selected Linux only.

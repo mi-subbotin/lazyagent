@@ -10,7 +10,7 @@ Thanks for your interest. This document covers the practical bits — for the *w
 
 ## Local development
 
-Requirements: Go 1.25+ (the version pinned in `go.mod`).
+Requirements: Go 1.27.5+ (the version pinned in `go.mod`).
 
 ```bash
 git clone https://github.com/mi-subbotin/lazyagent
