@@ -14,6 +14,10 @@ Read [WORKFLOW.md](WORKFLOW.md) before planning or implementing a task. The owne
 
 Every development task gets its own OpenSpec change and two Mermaid diagrams in proposal.md (Today and After), including fixes and small changes. Verify against code, run `sh openspec/check.sh <change-id>` and share the English proposal and requirements with the owner. Wait for explicit approval before implementation. Reconfirm scope changes. Verify locally, review the diff, write review.md and check GitHub CI. The owner controls merge to main. Archive only after merge. These gates also apply when using generated skills.
 
+## Release versions
+
+Every merged bug fix or feature requires a new application release. Follow [Release versioning](WORKFLOW.md#release-versioning). Record the current and proposed tags in the PR, then verify the release after merge. Report any outstanding release and its blocker explicitly.
+
 ## Build / run
 
 ```bash

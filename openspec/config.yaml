@@ -14,6 +14,7 @@ rules:
     - Start with exact headings "## Today" then "## After", each immediately followed by a fenced mermaid diagram, even for a small fix. See WORKFLOW.md.
     - Trace Today from code before writing requirements. Reuse node IDs and positions in After. Label edges, mark (new) and (changed) nodes and use dashed arrows for removed paths.
     - Add a Names table with exact identifiers, location, type, values and default. Include acceptance criteria, exclusions, risk, rollback and owner decisions.
+    - For every fix or feature, propose the next application release tag using WORKFLOW.md and explain the bump.
   specs:
     - Use observable SHALL requirements with WHEN/THEN scenarios, including failures and preservation of existing data where relevant.
   design:
@@ -24,6 +25,8 @@ operations:
   apply:
     guidance:
       - Run sh openspec/check.sh <change-id> and require explicit owner approval of this scope before implementation. Stop for reapproval if scope changes.
+      - Include the current tag, proposed tag and reason in review.md and the PR for each fix or feature.
   archive:
     guidance:
+      - For fixes and features, verify publication and record the release URL before archiving. Report pending releases.
       - Require merged implementation, review.md and completed tasks. Follow WORKFLOW.md and validate all specs after archive.
