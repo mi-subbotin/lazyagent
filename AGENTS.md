@@ -19,7 +19,7 @@ go build ./cmd/lazyagent         # produces ./lazyagent
 go vet ./...
 ```
 
-See `go.mod` for the module and Go toolchain. Place `*_test.go` next to the package they cover and run with `go test ./...`.
+See `go.mod` for the module and Go toolchain. Place `*_test.go` next to the package they cover and run tests on Linux only. Use the GitHub Actions `ubuntu-slim` jobs when working from macOS.
 
 ## Architecture
 

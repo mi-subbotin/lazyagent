@@ -71,6 +71,7 @@ Work through approved tasks and tick each after verification. Use focused unit t
 ```sh
 go vet ./...
 go build ./...
+# On Linux only. From macOS use the GitHub Actions test job.
 go test ./... -race -count=1
 sh openspec/check.sh "$id"
 ```

@@ -8,7 +8,7 @@ on:
 
 jobs:
   test:
-    runs-on: macos-14
+    runs-on: ubuntu-slim
     steps:
       - uses: actions/checkout@v4
 
@@ -27,7 +27,7 @@ jobs:
         run: go test ./... -race -count=1
 
   vuln:
-    runs-on: macos-14
+    runs-on: ubuntu-slim
     steps:
       - uses: actions/checkout@v4
 
