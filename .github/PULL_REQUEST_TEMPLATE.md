@@ -6,7 +6,13 @@
 
 <!-- Link proposal.md (Today and After), delta specs, review.md and any public issue. -->
 
+## Release version
+
+<!-- For every fix or feature, give the previous tag, proposed tag and reason. For other changes, explain why no release is needed. After merge, link the published release or record the pending step. -->
+
 ## Checklist
+
+- [ ] Release version checked against current tags and the [release policy](https://github.com/mi-subbotin/lazyagent/blob/main/WORKFLOW.md#release-versioning)
 
 - [ ] This task used its own Git worktree and branch
 - [ ] Approved scope matches the diff and `sh openspec/check.sh <change-id>` passes

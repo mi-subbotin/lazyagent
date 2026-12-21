@@ -88,6 +88,24 @@ Write `review.md` beside the proposal and refresh it after fixes.
 
 **Second approval.** Link the artifacts in the PR to main. Check GitHub CI on the latest commit. Resolve review findings and repeat verification after fixes. The owner reviews the report and red paths and controls merge once checks are green.
 
+## Release versioning
+
+Every merged bug fix or new feature requires a version bump. The application version comes from the Git tag that GoReleaser embeds in the binary. The Go version in `go.mod` identifies the compiler.
+
+| Change | Bump | Example |
+| --- | --- | --- |
+| Backward-compatible fix, including a security fix | Patch | `v0.6.1` → `v0.6.2` |
+| Backward-compatible feature | Minor, reset patch | `v0.6.1` → `v0.7.0` |
+| Breaking change | Agree on the version with the owner before merge | Document migration steps |
+
+Use the highest applicable bump for a single PR containing multiple changes. Documentation, tests and tooling changes alone need no application release.
+
+1. Before merge, check remote tags and the latest published GitHub release. Record the previous tag, proposed tag and reason in the PR and OpenSpec review. Recheck after any intervening merge. If a tag exists without a successful release, investigate that run before selecting another tag.
+2. After merge, verify green CI on the exact merged commit on `main`. With release authorization, tag that commit and push only the new tag. Never reuse or move a published tag. Pushing a `v*` tag triggers the release workflow, including Homebrew publication.
+3. Verify the release workflow, GitHub release, downloadable artifacts and Homebrew formula. Record the release URL with the task. Until publication succeeds, report the task as merged with release pending, including the intended version and any missing approval or failed step.
+
 ## After merge
+
+Complete the [release checks](#release-versioning) for fixes and features before archiving.
 
 Confirm every checkbox is complete and explain any agreed omissions. Archive with `openspec archive <change-id>`, inspect the merged specs, replace placeholder purposes and run `openspec validate --all --strict`. Update architecture documentation for changed flows and include the archive in a follow-up docs commit. Reconcile remaining work with the owner's backlog.

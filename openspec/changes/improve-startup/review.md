@@ -31,3 +31,7 @@ Source completion took about 402â€“406 ms after Init and enrichment another 202â
 Rollback by reverting the startup commit. No data migration is required.
 
 [GitHub Actions run 50719931418](https://github.com/mi-subbotin/lazyagent/actions/runs/50719931418) passed both jobs on ubuntu-slim with Go 1.27.5. [Vet, build and race tests](https://github.com/mi-subbotin/lazyagent/actions/runs/50719931418/job/156509567920) succeeded and govulncheck reported zero affected code paths. The controlled fixture exercises delayed commands independently of the GitHub runner.
+
+## Release pending
+
+Latest published tag at review time was `v0.6.1`. Proposed tag **v0.7.0** for merged commit `82cc62f`. Progressive startup adds a user-visible feature and requires a minor release. Check the release runner and obtain release approval before tagging.
