@@ -14,6 +14,8 @@ func TestTruncRunes(t *testing.T) {
 		want string
 	}{
 		{"hello", 10, "hello"},
+		{"🚀ab", 3, "🚀…"},
+		{"👩‍💻", 2, "👩‍💻"},
 		{"hello world", 5, "hell…"},
 		{"abc", 0, ""},
 		{"abc", 1, "…"},
@@ -32,6 +34,19 @@ func TestPadRightW(t *testing.T) {
 	}
 	if got := padRightW("longstring", 3); got != "longstring" {
 		t.Errorf("padRightW shouldn't shrink: %q", got)
+	}
+}
+
+func TestPadRightWUnicode(t *testing.T) {
+	for _, tc := range []struct{ input, want string }{
+		{"界", "界  "},
+		{"🚀", "🚀  "},
+		{"👩‍💻", "👩‍💻  "},
+		{"e\u0301", "e\u0301   "},
+	} {
+		if got := padRightW(tc.input, 4); got != tc.want {
+			t.Errorf("padRightW(%q, 4) = %q, want %q", tc.input, got, tc.want)
+		}
 	}
 }
 
