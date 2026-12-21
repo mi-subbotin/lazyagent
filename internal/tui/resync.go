@@ -43,8 +43,7 @@ func (m Model) commitResync(dir actions.ResyncDirection, label string) (tea.Mode
 	}
 	m.setToast(fmt.Sprintf("resynced %s — %s wins", it.Name, label))
 	m.invalidateBodyCache(it.Path)
-	m.loading = true
-	return m, m.loadCmd()
+	return m.reload()
 }
 
 func resyncPickerText(p resyncPicker) string {

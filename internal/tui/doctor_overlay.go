@@ -245,9 +245,8 @@ func (m Model) updateDoctorDone(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		applied := o.applied
 		m.doctorOverlay = nil
 		if applied > 0 {
-			m.loading = true
 			m.setToast(fmt.Sprintf("doctor: applied %d", applied))
-			return m, m.loadCmd()
+			return m.reload()
 		}
 		return m, nil
 	}

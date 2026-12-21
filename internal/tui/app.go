@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -10,6 +9,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -175,9 +175,11 @@ type Model struct {
 	toast      string
 	toastUntil time.Time
 
-	width, height int
-	err           error
-	loading       bool
+	width, height  int
+	loadGeneration uint64
+	load           loadState
+	locks          *loadLocks
+	loading        bool
 
 	// glamourCache memoizes markdown-rendered bodies. Key is "path|width" so
 	// the cache is invalidated automatically on terminal resize. Maps are
@@ -295,6 +297,8 @@ func New(srcs []sources.Source, projectDir string) Model {
 		projectDir:          projectDir,
 		expanded:            defaultExpanded(),
 		loading:             true,
+		load:                newLoad(len(srcs)),
+		locks:               &loadLocks{sources: make([]sync.Mutex, len(srcs))},
 		glamourCache:        map[string][]string{},
 		sessionBodyCache:    map[string]string{},
 		budgetCache:         map[string]int{},
@@ -363,8 +367,8 @@ func defaultExpanded() map[string]bool {
 }
 
 type itemsLoadedMsg struct {
-	items []model.Item
-	err   error
+	items      []model.Item
+	generation uint64
 }
 
 // externalEditDoneMsg arrives after $EDITOR (spawned via tea.ExecProcess
@@ -418,17 +422,15 @@ func (m Model) Init() tea.Cmd {
 	return m.loadCmd()
 }
 
-func (m Model) loadCmd() tea.Cmd {
+func (m Model) checkCmd(items []model.Item) tea.Cmd {
 	return func() tea.Msg {
-		ctx := context.Background()
-		var all []model.Item
-		for _, s := range m.srcs {
-			items, err := s.List(ctx, m.projectDir)
-			if err != nil {
-				return itemsLoadedMsg{err: fmt.Errorf("%s: %w", s.Name(), err)}
-			}
-			all = append(all, items...)
+		m.locks.checks.Lock()
+		defer m.locks.checks.Unlock()
+		ctx := m.load.ctx
+		if ctx.Err() != nil {
+			return nil
 		}
+		all := cloneItems(items)
 		// PRI-4: when allLocal is on, fan out each adapter across the
 		// projects discovered by the global indexer and fold the
 		// resulting Local-scope items into the same flat slice. We tag
@@ -439,12 +441,17 @@ func (m Model) loadCmd() tea.Cmd {
 		// so we drop them.
 		if m.allLocal {
 			for _, projectDir := range m.discoveredProjects {
-				for _, s := range m.srcs {
+				for i, s := range m.srcs {
+					if ctx.Err() != nil {
+						return nil
+					}
+					m.locks.sources[i].Lock()
 					items, err := s.List(ctx, projectDir)
+					m.locks.sources[i].Unlock()
 					if err != nil {
 						continue
 					}
-					for _, it := range items {
+					for _, it := range cloneItems(items) {
 						if it.Scope != model.ScopeLocal {
 							continue
 						}
@@ -521,10 +528,13 @@ func (m Model) loadCmd() tea.Cmd {
 		}
 		// PRI-95: stamp Item.LastSeen from session-log scan. Errors are
 		// logged but never block the load.
+		if ctx.Err() != nil {
+			return nil
+		}
 		if err := usage.LoadLastSeen(all); err != nil {
 			slog.Warn("usage: load last-seen", "err", err)
 		}
-		return itemsLoadedMsg{items: all}
+		return itemsLoadedMsg{items: all, generation: m.loadGeneration}
 	}
 }
 
@@ -539,11 +549,15 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 
+	case sourceLoadedMsg:
+		return m.receiveSource(msg)
 	case itemsLoadedMsg:
+		if msg.generation != m.loadGeneration || !m.loading {
+			return m, nil
+		}
 		m.loading = false
-		m.err = msg.err
-		m.items = msg.items
-		m.rebuildTree()
+		clear(m.glamourCache)
+		m.publish(msg.items)
 		return m, nil
 
 	case UpdateAvailableMsg:
@@ -573,8 +587,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.discoveredProjects = filtered
 		if m.allLocal {
-			m.loading = true
-			return m, m.loadCmd()
+			return m.reload()
 		}
 		return m, nil
 
@@ -590,8 +603,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err != nil {
 			m.setToast("editor: " + msg.err.Error())
 		}
-		m.loading = true
-		return m, m.loadCmd()
+		return m.reload()
 
 	case externalEntryEditDoneMsg:
 		// PRI-76: $EDITOR closed on a temp JSON fragment. Commit the
@@ -616,8 +628,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		m.setToast("entry saved")
-		m.loading = true
-		return m, m.loadCmd()
+		return m.reload()
 
 	case installFetchedMsg:
 		if m.installing == nil {
@@ -666,10 +677,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err != nil {
 			m.setToast("resume: " + msg.err.Error())
 		}
-		m.loading = true
-		return m, m.loadCmd()
+		return m.reload()
 
 	case tea.KeyMsg:
+		if m.readOnly() {
+			return m.whileLoading(msg)
+		}
 		// PRI-19: any key suppresses the update banner for the rest of
 		// the current calendar day. The dismissal also persists, so a
 		// user who hits "j" once doesn't keep seeing it on every relaunch.
@@ -785,25 +798,13 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// both tree mode and (via updateFilter) filter mode.
 			return m.activate(), nil
 		case "r":
-			m.loading = true
-			for k := range m.glamourCache {
-				delete(m.glamourCache, k)
-			}
-			for k := range m.sessionBodyCache {
-				delete(m.sessionBodyCache, k)
-			}
-			for k := range m.budgetCache {
-				delete(m.budgetCache, k)
-			}
-			budget.ResetEstimateCache()
-			return m, m.loadCmd()
+			return m.retry()
 		case "A":
 			// PRI-4: toggle "all local" projects mode. When on, items
 			// from every discovered project root are folded into the
 			// tree under their tool's Local section. We trigger a full
 			// reload so the underlying source slice gets re-fanned.
 			m.allLocal = !m.allLocal
-			m.loading = true
 			for k := range m.glamourCache {
 				delete(m.glamourCache, k)
 			}
@@ -812,7 +813,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			} else {
 				m.setToast("all-local: off")
 			}
-			return m, m.loadCmd()
+			return m.reload()
 		case "B":
 			// PRI-56: toggle Mode B (per-project subgroups under Local).
 			// Only useful when all-local mode is active; ignored otherwise
@@ -1199,8 +1200,7 @@ func (m Model) updateCreate(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			// Editor missing — surface that in the toast and reload so
 			// the new file at least shows up in the tree.
 			m.setToast("created (editor unavailable: " + edErr.Error() + ")")
-			m.loading = true
-			return m, m.loadCmd()
+			return m.reload()
 		}
 		return m, tea.ExecProcess(cmd, func(err error) tea.Msg {
 			return externalEditDoneMsg{path: path, err: err}
@@ -1249,8 +1249,7 @@ func (m Model) updateEditor(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.editing = nil
 			m.setToast("saved (overwrote on-disk version)")
 			m.invalidateBodyCache(path)
-			m.loading = true
-			return m, m.loadCmd()
+			return m.reload()
 		case "r":
 			data, err := os.ReadFile(ed.path)
 			if err != nil {
@@ -1282,8 +1281,7 @@ func (m Model) updateEditor(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.editing = nil
 			m.setToast("saved " + ed.entryKey)
 			m.invalidateBodyCache(path)
-			m.loading = true
-			return m, m.loadCmd()
+			return m.reload()
 		}
 		err := actions.SaveFile(ed.path, []byte(ed.ta.Value()), ed.openMT)
 		if errors.Is(err, actions.ErrConflict) {
@@ -1298,8 +1296,7 @@ func (m Model) updateEditor(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.editing = nil
 		m.setToast("saved " + path)
 		m.invalidateBodyCache(path)
-		m.loading = true
-		return m, m.loadCmd()
+		return m.reload()
 	case "esc":
 		m.editing = nil
 		return m, nil
@@ -1427,8 +1424,7 @@ func (m Model) updateConfirm(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				delete(m.glamourCache, k)
 			}
 		}
-		m.loading = true
-		return m, m.loadCmd()
+		return m.reload()
 	case "n", "esc":
 		m.pending = nil
 		return m, nil
@@ -2325,11 +2321,8 @@ func itemMatches(it model.Item, filter string) bool {
 func (n *node) labelOverride(s string) { n.display = s }
 
 func (m Model) View() string {
-	if m.loading {
-		return "loading..."
-	}
-	if m.err != nil {
-		return "error: " + m.err.Error() + "\n\nq to quit"
+	if m.readOnly() && !m.hasPreview() {
+		return m.loadStatus()
 	}
 
 	w := m.width
@@ -2469,6 +2462,11 @@ func (m Model) View() string {
 	}
 	var statusLine string
 	switch {
+	case m.readOnly():
+		statusLine = " " + m.loadStatus()
+		if m.filterMode {
+			statusLine = " /" + m.filterText + " · " + m.loadStatus()
+		}
 	case m.toast != "" && time.Now().Before(m.toastUntil):
 		statusLine = " " + m.toast
 	case m.editing != nil && m.editing.conflict:
@@ -2635,14 +2633,14 @@ func (m Model) renderTree(w, h int) string {
 			// by definition, so the badge would just add noise.
 			if n.itemIdx >= 0 && n.itemIdx < len(m.items) {
 				it := m.items[n.itemIdx]
-				if it.Shared && it.Origin != model.OriginShared {
+				if !m.readOnly() && it.Shared && it.Origin != model.OriginShared {
 					label += " (s)"
 				}
-				if it.Drift {
+				if !m.readOnly() && it.Drift {
 					label += " (drift)"
 					drifted = true
 				}
-				if it.DupGroup != "" {
+				if !m.readOnly() && it.DupGroup != "" {
 					if n := m.dupGroupSize(it.DupGroup); n > 1 {
 						label += fmt.Sprintf(" (dup×%d)", n-1)
 					}
@@ -2669,13 +2667,13 @@ func (m Model) renderTree(w, h int) string {
 				// transcript is still readable, but `R` would only
 				// produce a confusing upstream-CLI failure. Mark
 				// visually so the user knows resume won't work.
-				if it.Meta["cwdGone"] == "1" {
+				if !m.readOnly() && it.Meta["cwdGone"] == "1" {
 					label += " (cwd gone)"
 					cwdGone = true
 				}
 				// PRI-95: "(unused Nd)" — item's name was last seen
 				// in a session log more than UnusedDays ago.
-				if m.unusedDays > 0 && !it.LastSeen.IsZero() {
+				if !m.readOnly() && m.unusedDays > 0 && !it.LastSeen.IsZero() {
 					threshold := time.Duration(m.unusedDays) * 24 * time.Hour
 					if elapsed := time.Since(it.LastSeen); elapsed > threshold {
 						days := int(elapsed / (24 * time.Hour))

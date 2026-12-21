@@ -199,18 +199,19 @@ func TestDateBucketEmptyOrInvalid(t *testing.T) {
 // items — empty buckets are dropped.
 func TestRenderSessionLeavesGroupsByProjectAndBucket(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
-	now := time.Now().UTC()
-	rfc := func(d time.Duration) string { return now.Add(d).Format(time.RFC3339) }
+	now := time.Now()
+	today := now.Format(time.RFC3339)
+	yesterday := now.AddDate(0, 0, -1).Format(time.RFC3339)
 	items := []model.Item{
 		{Origin: model.OriginClaude, Kind: model.KindSession, Scope: model.ScopeGlobal, Storage: model.StorageFile,
 			Name: "myapp today", Path: "/tmp/a.jsonl",
-			Meta: map[string]string{"project": "myapp", "lastUpdated": rfc(-1 * time.Hour)}},
+			Meta: map[string]string{"project": "myapp", "lastUpdated": today}},
 		{Origin: model.OriginClaude, Kind: model.KindSession, Scope: model.ScopeGlobal, Storage: model.StorageFile,
 			Name: "myapp yesterday", Path: "/tmp/b.jsonl",
-			Meta: map[string]string{"project": "myapp", "lastUpdated": rfc(-26 * time.Hour)}},
+			Meta: map[string]string{"project": "myapp", "lastUpdated": yesterday}},
 		{Origin: model.OriginClaude, Kind: model.KindSession, Scope: model.ScopeGlobal, Storage: model.StorageFile,
 			Name: "other today", Path: "/tmp/c.jsonl",
-			Meta: map[string]string{"project": "other", "lastUpdated": rfc(-30 * time.Minute)}},
+			Meta: map[string]string{"project": "other", "lastUpdated": today}},
 	}
 	m := newTestModel(t, items, "")
 	m.expanded["Claude"] = true

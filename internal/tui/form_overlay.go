@@ -303,7 +303,7 @@ func (m Model) updateForm(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		m.forming = nil
 		m.setToast("entry saved")
-		return m, m.loadCmd()
+		return m.reload()
 	case "ctrl+m":
 		// Toggle args/env presentation A↔B and rebuild row state.
 		next := "fields"
