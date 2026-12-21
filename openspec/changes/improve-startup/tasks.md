@@ -17,4 +17,4 @@
 - [x] 3.2 Functional tests in the TUI harness for batched commands, navigation, resize, search, retry and final metadata parity. Cover Outside a project, mock and allLocal.
 - [x] 3.3 End-to-end terminal run with isolated fixtures and controlled slow source. Confirm early browsing, blocked writes, quit and final readiness. Repeat baseline measurements and report both timings.
 - [x] 3.4 Update ARCHITECTURE.md and user-facing loading guidance. Run go vet, build, race tests and the OpenSpec check.
-- [ ] 3.5 Review the diff locally for races, cache integrity and write safety. Record scenario evidence, risks and rollback in review.md. Verify GitHub CI before owner merge.
+- [x] 3.5 Review the diff locally for races, cache integrity and write safety. Record scenario evidence, risks and rollback in review.md. Verify GitHub CI before owner merge.

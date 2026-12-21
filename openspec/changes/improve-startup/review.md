@@ -1,6 +1,6 @@
 ## Verdict
 
-Yellow. Local review found no remaining blocker in the startup flow. Merge after the Linux runner change and green checks on the latest commit. The proposed After diagram applies.
+Yellow. Local review found no remaining blocker in the startup flow. Ready for owner review after the Linux runner change. The proposed After diagram applies.
 
 ## Questions for the owner
 
@@ -29,3 +29,5 @@ A temporary build overlay delayed the first adapter by 400 ms and the common che
 Source completion took about 402–406 ms after Init and enrichment another 202–206 ms. Separate first executions of freshly built binaries took up to 528 ms before Init. The change reduces waiting after Init. It does not address process launch or guarantee a faster full scan on real data.
 
 Rollback by reverting the startup commit. No data migration is required.
+
+[GitHub Actions run 50719931418](https://github.com/mi-subbotin/lazyagent/actions/runs/50719931418) passed both jobs on ubuntu-slim with Go 1.27.5. [Vet, build and race tests](https://github.com/mi-subbotin/lazyagent/actions/runs/50719931418/job/156509567920) succeeded and govulncheck reported zero affected code paths. The controlled fixture exercises delayed commands independently of the GitHub runner.
